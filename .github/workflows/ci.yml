@@ -5,8 +5,12 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: validate-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   validate:
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -37,3 +41,30 @@ jobs:
           ./scripts/test-computer-contract.ps1
       - run: cargo test --manifest-path src-tauri/Cargo.toml --no-default-features
       - run: cargo check --manifest-path src-tauri/Cargo.toml
+      - name: Build Windows EXE and MSI installers
+        if: runner.os == 'Windows'
+        run: npm run desktop:build -- --bundles nsis,msi
+      - name: Install and smoke test Windows package
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: ./scripts/test-windows-package.ps1
+      - name: Prepare Windows downloads and checksums
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $out = New-Item -ItemType Directory -Force artifacts/windows
+          Copy-Item src-tauri/target/release/bundle/nsis/*-setup.exe $out
+          Copy-Item src-tauri/target/release/bundle/msi/*.msi $out
+          Copy-Item docs/WINDOWS-INSTALL.md $out
+          Get-ChildItem $out -File | Sort-Object Name | ForEach-Object {
+            $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash.ToLowerInvariant()
+            "$hash  $($_.Name)"
+          } | Set-Content -Encoding utf8NoBOM (Join-Path $out SHA256SUMS.txt)
+      - name: Upload Windows installers
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Desynced-windows-x64
+          path: artifacts/windows/
+          if-no-files-found: error
+          retention-days: 30

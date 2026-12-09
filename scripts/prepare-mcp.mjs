@@ -104,6 +104,7 @@ const executable = path.join(
 let copy = true;
 try {
   const version = await readFile(path.join(out, "runtime-version"), "utf8");
+  await access(executable);
   copy = !version.startsWith(`official:${process.platform}:${process.arch}:`);
 } catch {}
 if (copy) {
@@ -143,7 +144,7 @@ if (copy) {
         "-NoProfile",
         "-NonInteractive",
         "-Command",
-        `Expand-Archive -LiteralPath ${quote(file)} -DestinationPath ${quote(temp)}`,
+        `$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::ExtractToDirectory(${quote(file)}, ${quote(temp)})`,
       ]);
     } else execFileSync("tar", ["-xzf", file, "-C", temp]);
     await cp(

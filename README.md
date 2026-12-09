@@ -58,6 +58,8 @@ Keys are stored with `keyring` in macOS Keychain or Windows Credential Manager. 
 
 ## Validate and package
 
+For Windows downloads, prerequisites and installation, see [Install Desynced on Windows](docs/WINDOWS-INSTALL.md). Every successful Windows CI run produces EXE/MSI installers and SHA-256 checksums under the `Desynced-windows-x64` artifact.
+
 ```sh
 npm run build
 npm test
