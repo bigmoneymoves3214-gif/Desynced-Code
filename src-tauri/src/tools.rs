@@ -548,6 +548,7 @@ impl ToolRuntime {
             #[cfg(target_os = "windows")]
             {
                 let _ = Command::new("taskkill")
+                    .creation_flags(0x08000000)
                     .args(["/PID", &pid.to_string(), "/T", "/F"])
                     .output()
                     .await;
@@ -576,7 +577,9 @@ impl Drop for ProcessTreeGuard {
         }
         #[cfg(target_os = "windows")]
         {
+            use std::os::windows::process::CommandExt;
             let _ = std::process::Command::new("taskkill")
+                .creation_flags(0x08000000)
                 .args(["/PID", &self.0.to_string(), "/T", "/F"])
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
@@ -586,6 +589,8 @@ impl Drop for ProcessTreeGuard {
 }
 pub async fn git(root: &Path, args: &[&str]) -> Result<String> {
     let mut c = Command::new("git");
+    #[cfg(target_os = "windows")]
+    c.creation_flags(0x08000000);
     c.arg("--no-optional-locks")
         .args(args)
         .current_dir(root)

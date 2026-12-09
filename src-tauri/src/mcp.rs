@@ -67,6 +67,8 @@ impl McpManager {
                 return Err("Missing MCP executable".into());
             }
             let mut command = Command::new(&c.command);
+            #[cfg(target_os = "windows")]
+            command.creation_flags(0x08000000); // CREATE_NO_WINDOW
             if c.builtin {
                 for name in [
                     "UC_COOKIE",
