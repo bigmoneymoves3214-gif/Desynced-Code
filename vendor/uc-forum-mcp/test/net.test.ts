@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { mkdtemp, readFile, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -53,8 +54,19 @@ test('persists cookies with owner-only permissions', async () => {
   const store = new CookieStore();
   store.addFromHeader('bb_userid=1');
   await store.persist(file);
-  const mode = (await stat(file)).mode & 0o777;
-  assert.equal(mode, 0o600);
+  // Replacement must preserve the same protections, not just first creation.
+  await store.persist(file);
+  if (process.platform === 'win32') {
+    const script = "$ErrorActionPreference='Stop';$sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value;$acl=Get-Acl -LiteralPath $env:UC_COOKIE_TEST_PATH;$allowed=@($acl.Access|Where-Object {$_.AccessControlType -eq 'Allow'}|ForEach-Object {$_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value});@{owner=$sid;protected=$acl.AreAccessRulesProtected;allowed=$allowed}|ConvertTo-Json -Compress";
+    const result = JSON.parse(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], {
+      env: { ...process.env, UC_COOKIE_TEST_PATH: file }, encoding: 'utf8', windowsHide: true, timeout: 15000,
+    }));
+    assert.equal(result.protected, true);
+    assert.deepEqual(result.allowed, [result.owner]);
+  } else {
+    const mode = (await stat(file)).mode & 0o777;
+    assert.equal(mode, 0o600);
+  }
   const reloaded = new CookieStore();
   assert.equal(await reloaded.loadFile(file), true);
   assert.equal(reloaded.hasSession(), true);

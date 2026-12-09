@@ -1,4 +1,7 @@
-import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { promisify } from 'node:util';
 import path from 'node:path';
 import { log } from '../logger.js';
 
@@ -15,6 +18,18 @@ export interface StoredCookie {
 
 const UC_DOMAIN = '.unknowncheats.me';
 const HOST = 'www.unknowncheats.me';
+const exec = promisify(execFile);
+
+async function protectWindowsCookieFile(file: string): Promise<void> {
+  // POSIX mode bits do not restrict Windows access. Set a protected DACL
+  // granting only the signed-in account access before writing cookie values.
+  const script = "$ErrorActionPreference='Stop';$sid=[Security.Principal.WindowsIdentity]::GetCurrent().User;$acl=New-Object Security.AccessControl.FileSecurity;$acl.SetOwner($sid);$acl.SetAccessRuleProtection($true,$false);$rule=New-Object Security.AccessControl.FileSystemAccessRule($sid,'FullControl','Allow');$acl.AddAccessRule($rule);Set-Acl -LiteralPath $env:UC_PRIVATE_COOKIE_PATH -AclObject $acl";
+  await exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], {
+    env: { ...process.env, UC_PRIVATE_COOKIE_PATH: file },
+    windowsHide: true,
+    timeout: 15000,
+  });
+}
 
 function normaliseDomain(domain: string): string {
   const trimmed = domain.trim().toLowerCase();
@@ -253,13 +268,14 @@ export class CookieStore {
 
   async persist(file: string): Promise<void> {
     await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-    const temp = `${file}.tmp`;
-    await writeFile(temp, JSON.stringify(this.toJSON(), null, 2), { encoding: 'utf8', mode: 0o600 });
-    await rename(temp, file);
+    const temp = `${file}.${randomUUID()}.tmp`;
     try {
-      await chmod(file, 0o600);
-    } catch {
-      // best effort on platforms without POSIX modes
+      await writeFile(temp, '', { flag: 'wx', mode: 0o600 });
+      if (process.platform === 'win32') await protectWindowsCookieFile(temp);
+      await writeFile(temp, JSON.stringify(this.toJSON(), null, 2), { encoding: 'utf8' });
+      await rename(temp, file);
+    } finally {
+      await rm(temp, { force: true });
     }
   }
 }

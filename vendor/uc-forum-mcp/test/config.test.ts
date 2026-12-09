@@ -16,8 +16,9 @@ test('uses sensible defaults', () => {
 });
 
 test('reads environment overrides', () => {
+  const dataDir = path.join(os.tmpdir(), 'uc-mcp-test');
   const cfg = loadConfig({
-    UC_MCP_DATA_DIR: '/tmp/uc-mcp-test',
+    UC_MCP_DATA_DIR: dataDir,
     UC_REQUEST_DELAY_MS: '50',
     UC_CACHE_TTL_S: '30',
     UC_MAX_DOWNLOAD_MB: '5',
@@ -27,10 +28,10 @@ test('reads environment overrides', () => {
     UC_COOKIE: 'bb_userid=1',
     VIRUSTOTAL_API_KEY: 'key',
   } as NodeJS.ProcessEnv);
-  assert.equal(cfg.dataDir, '/tmp/uc-mcp-test');
-  assert.equal(cfg.downloadDir, '/tmp/uc-mcp-test/downloads');
-  assert.equal(cfg.cookieFile, '/tmp/uc-mcp-test/cookies.json');
-  assert.equal(cfg.profileDir, '/tmp/uc-mcp-test/profile');
+  assert.equal(cfg.dataDir, dataDir);
+  assert.equal(cfg.downloadDir, path.join(dataDir, 'downloads'));
+  assert.equal(cfg.cookieFile, path.join(dataDir, 'cookies.json'));
+  assert.equal(cfg.profileDir, path.join(dataDir, 'profile'));
   assert.equal(cfg.requestDelayMs, 50);
   assert.equal(cfg.cacheTtlMs, 30_000);
   assert.equal(cfg.maxDownloadBytes, 5 * 1024 * 1024);
