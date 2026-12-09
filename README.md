@@ -58,6 +58,8 @@ Keys are stored with `keyring` in macOS Keychain or Windows Credential Manager. 
 
 ## Validate and package
 
+**Dispatch** lets a paired phone send prompts to this computer's agent, follow chats, approve tools and view diffs. Enable it in Settings → Dispatch. Use the same Wi-Fi or a private VPN while away; keep Desynced open and the computer awake. See [Dispatch setup](docs/DISPATCH.md).
+
 For Windows downloads, prerequisites and installation, see [Install Desynced on Windows](docs/WINDOWS-INSTALL.md). Every successful Windows CI run produces EXE/MSI installers and SHA-256 checksums under the `Desynced-windows-x64` artifact.
 
 ```sh

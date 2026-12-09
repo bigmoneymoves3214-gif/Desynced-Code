@@ -1,5 +1,6 @@
 import { ProviderIcon } from "./ProviderIcon";
 import { WindowsVM } from "./WindowsVM";
+import { DispatchSettings } from "./DispatchSettings";
 import { useState } from "react";
 import {
   Plus,
@@ -16,6 +17,7 @@ import {
   HardDrive,
   Lock,
   CircleHelp,
+  Network,
 } from "../lib/icons";
 import { api, newProvider, providerPresets, native } from "../lib/api";
 import type { Bootstrap, ProviderConfig } from "../lib/types";
@@ -67,6 +69,7 @@ export function Settings({ data, refresh, notify }: Props) {
         {[
           { id: "providers", name: "Model providers", icon: KeyRound },
           { id: "permissions", name: "Permissions", icon: ShieldCheck },
+          { id: "dispatch", name: "Dispatch", icon: Network },
           ...(data.hostPlatform === "windows"
             ? [{ id: "vm", name: "Windows VMs", icon: HardDrive }]
             : []),
@@ -85,6 +88,7 @@ export function Settings({ data, refresh, notify }: Props) {
         ))}
       </nav>
       <div className="settings-content">
+        {tab === "dispatch" && <DispatchSettings notify={notify} />}
         {tab === "vm" && data.hostPlatform === "windows" && (
           <WindowsVM data={data} refresh={refresh} notify={notify} />
         )}

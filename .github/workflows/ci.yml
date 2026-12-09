@@ -26,6 +26,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          cache-on-failure: true
       - run: npm ci
       - run: npm run prepare:mcp
       - run: npm run typecheck --workspace uc-forum-mcp
@@ -40,8 +41,15 @@ jobs:
           ./scripts/validate-powershell.ps1
           ./scripts/test-guest-contract.ps1
           ./scripts/test-computer-contract.ps1
-      - run: cargo test --manifest-path src-tauri/Cargo.toml --no-default-features
-      - run: cargo check --manifest-path src-tauri/Cargo.toml
+      - name: Test native Windows release
+        if: runner.os == 'Windows'
+        run: cargo test --manifest-path src-tauri/Cargo.toml --release
+      - name: Test native core
+        if: runner.os != 'Windows'
+        run: cargo test --manifest-path src-tauri/Cargo.toml --no-default-features
+      - name: Check native desktop
+        if: runner.os != 'Windows'
+        run: cargo check --manifest-path src-tauri/Cargo.toml
       - name: Build Windows EXE and MSI installers
         if: runner.os == 'Windows'
         run: npm run desktop:build -- --bundles nsis,msi

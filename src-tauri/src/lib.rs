@@ -1,6 +1,7 @@
 pub mod builtin_mcp;
 pub mod computer;
 pub mod credentials;
+pub mod dispatch;
 #[cfg(feature = "desktop")]
 mod desktop;
 pub mod engine;

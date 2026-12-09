@@ -5,7 +5,7 @@ use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 #[derive(Default)]
 pub struct Approvals {
-    pending: Mutex<HashMap<String, (String, oneshot::Sender<bool>)>>,
+    pending: Mutex<HashMap<String, (Value, oneshot::Sender<bool>)>>,
 }
 impl Approvals {
     pub async fn request(
@@ -18,10 +18,13 @@ impl Approvals {
     ) -> Result<()> {
         let request_id = id();
         let (tx, rx) = oneshot::channel();
-        self.pending
-            .lock()
-            .map_err(|e| e.to_string())?
-            .insert(request_id.clone(), (session.into(), tx));
+        self.pending.lock().map_err(|e| e.to_string())?.insert(
+            request_id.clone(),
+            (
+                json!({"id":request_id,"sessionId":session,"tool":tool,"arguments":args}),
+                tx,
+            ),
+        );
         emit(
             sink,
             session,
@@ -54,6 +57,15 @@ impl Approvals {
             .ok_or("Approval is no longer pending")?;
         tx.send(approved)
             .map_err(|_| "Agent is no longer waiting".into())
+    }
+    pub fn list(&self) -> Result<Vec<Value>> {
+        Ok(self
+            .pending
+            .lock()
+            .map_err(|e| e.to_string())?
+            .values()
+            .map(|(v, _)| v.clone())
+            .collect())
     }
 }
 pub fn needs_approval(tool: &str, mode: &str) -> bool {

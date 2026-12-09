@@ -21,6 +21,7 @@ impl Store {
         let db = Connection::open(path).map_err(|e| e.to_string())?;
         db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
  CREATE TABLE IF NOT EXISTS records (kind TEXT NOT NULL,id TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(kind,id));
+ CREATE INDEX IF NOT EXISTS message_session ON records(json_extract(body,'$.sessionId')) WHERE kind='message';
  CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY,session TEXT,body TEXT NOT NULL);
  CREATE VIRTUAL TABLE IF NOT EXISTS knowledge USING fts5(title,body,source,version);").map_err(|e|e.to_string())?;
         // A running process cannot survive an application restart. Keep history, clear stale states.
@@ -86,6 +87,21 @@ impl Store {
             .into_iter()
             .filter(|m| m.session_id == session)
             .collect())
+    }
+    /// Bounded phone transcript; screenshot and tool payloads stay out of the query.
+    pub fn dispatch_messages(&self, session: &str) -> Result<Vec<serde_json::Value>> {
+        let db = self.db.lock().map_err(|e| e.to_string())?;
+        let mut query = db.prepare("SELECT json_object('id',id,'role',json_extract(body,'$.role'),'content',json_extract(body,'$.content'),'createdAt',json_extract(body,'$.createdAt')) FROM records WHERE kind='message' AND json_extract(body,'$.sessionId')=?1 AND json_extract(body,'$.role') IN ('user','assistant') ORDER BY rowid DESC LIMIT 60").map_err(|e|e.to_string())?;
+        let rows = query
+            .query_map([session], |row| row.get::<_, String>(0))
+            .map_err(|e| e.to_string())?;
+        let mut messages: Vec<serde_json::Value> = rows
+            .map(|row| {
+                serde_json::from_str(&row.map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+            })
+            .collect::<Result<_>>()?;
+        messages.reverse();
+        Ok(messages)
     }
     pub fn status(&self, session: &str, status: &str) -> Result<()> {
         let mut s: Session = self.get("session", session)?;

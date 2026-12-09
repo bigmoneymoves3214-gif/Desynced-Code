@@ -6,6 +6,7 @@ use std::{path::PathBuf, sync::Arc};
 use tauri::{Emitter, Manager, State};
 struct AppState {
     engine: Arc<Engine>,
+    phone: Arc<crate::dispatch::Dispatch>,
 }
 fn string<'a>(v: &'a Value, key: &str) -> Result<&'a str> {
     v[key].as_str().ok_or_else(|| format!("Missing {key}"))
@@ -25,7 +26,6 @@ async fn dispatch(
     action: String,
     payload: Value,
     state: State<'_, AppState>,
-    app: tauri::AppHandle,
 ) -> Result<Value> {
     let engine = &state.engine;
     let store = &engine.store;
@@ -40,7 +40,7 @@ if let Some(pid)=payload["providerId"].as_str(){let p:ProviderConfig=store.get("
  "session.delete"=>{let id=string(&payload,"id")?;idle(engine,id)?;if store.list::<Change>("change")?.iter().any(|c|c.session_id==id&&c.status=="pending"){return Err("Review pending file changes before deleting this session".into())}for m in store.messages(id)?{store.delete("message",&m.id)?;}store.delete("session",id)?;Ok(json!(true))},
  "session.messages"=>Ok(json!(store.messages(string(&payload,"id")?)?)),
  "session.events"=>Ok(json!(store.events(string(&payload,"id")?)?)),
- "agent.start"=>{let id=string(&payload,"id")?.to_string();let prompt=string(&payload,"prompt")?.to_string();let sink:EventSink=Arc::new(move|event|{let _=app.emit("agent-event",&event);});engine.start(id,prompt,sink)?;Ok(json!(true))},
+ "agent.start"=>{let id=string(&payload,"id")?.to_string();let prompt=string(&payload,"prompt")?.to_string();engine.start(id,prompt,state.phone.sink())?;Ok(json!(true))},
  "agent.cancel"=>{engine.cancel(string(&payload,"id")?)?;Ok(json!(true))},
  "approval.resolve"=>{engine.approvals.resolve(string(&payload,"id")?,payload["approved"].as_bool().ok_or("Missing decision")?)?;Ok(json!(true))},
  "provider.save"=>{let config:ProviderConfig=decode(payload["config"].clone())?;if !["openai","deepseek","anthropic","gemini","openrouter","custom"].contains(&config.kind.as_str()){return Err("Unknown provider kind".into())}providers::validate_endpoint(&config.endpoint)?;if config.id.is_empty()||config.model.is_empty()||config.capabilities.context_window<4096||config.capabilities.max_output==0||config.capabilities.max_output>=config.capabilities.context_window{return Err("Check the provider ID, model and token limits".into())}for price in [config.input_price,config.output_price].into_iter().flatten(){if !price.is_finite()||price<0.0{return Err("Pricing must be a non-negative number".into())}}
@@ -81,6 +81,10 @@ if !crate::vm::enabled(store){return Err("Windows VM access is disabled".into())
  "vm.console"=>{if !crate::vm::enabled(store){return Err("Windows VM access is disabled".into())}let t:crate::vm::VmTarget=store.get("vm",string(&payload,"id")?)?;crate::vm::validate_target(&t)?;if !t.enabled{return Err("Guest disabled".into())}tokio::process::Command::new("vmconnect.exe").args(["localhost","-G",&t.vm_id]).spawn().map_err(|e|e.to_string())?;Ok(json!(true))},
  "vm.labRuns"=>Ok(json!(store.list::<Value>("labRun")?)),
  "vm.test"=>{let call=ToolCall{id:id(),name:"vm_execute".into(),arguments:json!({"targetId":string(&payload,"id")?,"command":"[Environment]::MachineName","timeoutSeconds":30}),provider_data:None};let sink:EventSink=Arc::new(|_|{});crate::vm::execute(store,&call,tokio_util::sync::CancellationToken::new(),&sink,"vm-test",None).await},
+ "dispatch.status"=>state.phone.status(),
+ "dispatch.enable"=>{if payload["enabled"].as_bool().ok_or("Missing enabled flag")?{let port:u16=payload["port"].as_u64().unwrap_or(43821).try_into().map_err(|_|"Invalid Dispatch port")?;state.phone.enable(port).await}else{state.phone.disable().await}},
+ "dispatch.pair"=>state.phone.pair_code(),
+ "dispatch.revoke"=>state.phone.revoke(string(&payload,"id")?),
  "settings.permission"=>{let mode=string(&payload,"mode")?;if !["ask","automatic","trusted","bypass"].contains(&mode){return Err("Invalid permission mode".into())}store.put("setting","permissionMode",&mode)?;Ok(json!(true))},
  _=>Err("Unknown application action".into())
  }
@@ -149,6 +153,8 @@ pub fn run() {
             crate::builtin_mcp::install(&app.path().resource_dir()?, &dir, &store)
                 .map_err(std::io::Error::other)?;
             let engine = Arc::new(Engine::new(store));
+            let event_handle = app.handle().clone();
+            let phone = crate::dispatch::Dispatch::new(engine.clone(), Arc::new(move |event| {let _ = event_handle.emit("agent-event", &event);}));
             let background = engine.clone();
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
@@ -165,7 +171,7 @@ pub fn run() {
                     let _ = handle.emit("mcp-changed", json!(true));
                 }
             });
-            app.manage(AppState { engine });
+            app.manage(AppState { engine, phone });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![dispatch])

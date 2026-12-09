@@ -4146,3 +4146,41 @@ pre {
   max-height: 60vh;
   overflow: auto;
 }
+
+.dispatch-port {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 340px;
+  margin: 24px 0;
+}
+.dispatch-port input {
+  max-width: 160px;
+}
+.dispatch-addresses {
+  padding: 20px 0;
+}
+.dispatch-addresses code {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 14px;
+}
+.dispatch-pairing {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 24px;
+  margin: 0 0 24px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.dispatch-pairing code {
+  font-size: 36px;
+  letter-spacing: 8px;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  color: inherit;
+}
+.dispatch-pairing span {
+  color: var(--muted);
+  font-size: 12px;
+}

@@ -127,6 +127,10 @@ export default function App() {
     let disposed = false;
     const promise = listen<AgentEvent>("agent-event", ({ payload: e }) => {
       if (disposed) return;
+      if (e.kind === "dispatchChanged") {
+        void refresh().catch((x) => notify(String(x), true));
+        return;
+      }
       if (e.kind === "delta") {
         setStreams((s) => ({
           ...s,
