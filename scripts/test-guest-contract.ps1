@@ -14,7 +14,7 @@ try {
     try { & $bridge @{ operation='write'; path=$path; content='stale'; expectedHash=$read.versionHash } | Out-Null } catch { $conflict = $_.Exception.Message -like '*version conflict*' }
     if (-not $conflict -or [IO.File]::ReadAllText($path) -ne 'second') { throw 'Stale write changed content' }
     $command = & $bridge @{ operation='execute'; command="Write-Output 'guest contract'; exit 7" }
-    if ($command.success -or $command.exitCode -ne 7) { throw 'Guest failed-command status contract failed' }
+    if ($command.success -or $command.exitCode -ne 7) { throw ('Guest failed-command status contract failed: ' + ($command | ConvertTo-Json -Compress)) }
     $unicode = [string][char]0x03a9
     $echo = & $bridge @{ operation='execute'; command=("Write-Output '" + $unicode + "'") }
     if (-not $echo.success -or $echo.output.Trim() -ne $unicode) { throw 'Guest UTF-8 command contract failed' }
