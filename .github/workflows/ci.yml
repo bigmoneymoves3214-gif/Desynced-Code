@@ -1,0 +1,39 @@
+name: Validate Desynced
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - run: npm run prepare:mcp
+      - run: npm run typecheck --workspace uc-forum-mcp
+      - run: npm run test:uc
+      - run: npm run build
+      - run: npm test
+      - name: Parse Windows bridges with Windows PowerShell 5.1
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          ./scripts/validate-powershell.ps1
+          ./scripts/test-guest-contract.ps1
+          ./scripts/test-computer-contract.ps1
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --no-default-features
+      - run: cargo check --manifest-path src-tauri/Cargo.toml

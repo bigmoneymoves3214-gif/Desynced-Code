@@ -1,0 +1,6 @@
+{
+  "identifier": "main",
+  "description": "Main window; no shell or filesystem exposed to the webview",
+  "windows": ["main"],
+  "permissions": ["core:default", "dialog:allow-open"]
+}

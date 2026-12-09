@@ -1,0 +1,304 @@
+use crate::{
+    mcp::{McpManager, ServerConfig},
+    providers::{list_models, HttpProvider, ModelProvider},
+    store::Store,
+    tools::{hash, ToolRuntime},
+    types::*,
+};
+use serde_json::{json, Value};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex},
+};
+use tokio::{
+    io::{AsyncBufReadExt, BufReader},
+    process::{Child, Command},
+};
+use tokio_util::sync::CancellationToken;
+fn fixture(name: &str) -> String {
+    format!("{}/../tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"))
+}
+async fn server(name: &str, args: &[&str]) -> (Child, String) {
+    let mut child = Command::new("node")
+        .arg(fixture(name))
+        .args(args)
+        .stdout(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(15),
+        BufReader::new(child.stdout.take().unwrap()).read_line(&mut line),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let value: Value = serde_json::from_str(&line).unwrap();
+    (child, value["url"].as_str().unwrap().into())
+}
+fn config(kind: &str, url: &str) -> ProviderConfig {
+    ProviderConfig {
+        id: "fixture".into(),
+        name: "Fixture".into(),
+        kind: kind.into(),
+        endpoint: format!("{url}/{}", if kind == "gemini" { "v1beta" } else { "v1" }),
+        model: "fixture-model".into(),
+        capabilities: Capabilities::default(),
+        input_price: Some(1.0),
+        output_price: Some(2.0),
+    }
+}
+#[tokio::test]
+async fn provider_http_dialects_stream_utf8_and_usage() {
+    let (mut child, url) = server("provider-server.mjs", &[]).await;
+    for kind in [
+        "openai",
+        "deepseek",
+        "anthropic",
+        "gemini",
+        "openrouter",
+        "custom",
+    ] {
+        let cfg = config(kind, &url);
+        let provider =
+            HttpProvider::new(cfg.clone(), "fixture-key-not-a-real-secret".into()).unwrap();
+        let streamed = Arc::new(Mutex::new(String::new()));
+        let s = streamed.clone();
+        let result = provider
+            .complete(
+                &[Message::new("fixture", "user", "hello".into())],
+                &[],
+                Arc::new(move |chunk| s.lock().unwrap().push_str(&chunk)),
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(result.content, "Привет, fixture.");
+        assert_eq!(*streamed.lock().unwrap(), result.content);
+        assert_eq!(result.usage.input_tokens, 10);
+        assert_eq!(result.usage.output_tokens, 5);
+        assert_eq!(result.usage.estimated_cost, Some(0.00002));
+        let mut nonstream = cfg.clone();
+        nonstream.capabilities.streaming = false;
+        let result = HttpProvider::new(nonstream, "fixture-key".into())
+            .unwrap()
+            .complete(
+                &[Message::new("fixture", "user", "hello".into())],
+                &[],
+                Arc::new(|_| {}),
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(result.content, "Привет, fixture.");
+    }
+    assert_eq!(
+        list_models(&config("openai", &url), "fixture-key")
+            .await
+            .unwrap(),
+        vec!["fixture-model"]
+    );
+    child.kill().await.unwrap();
+}
+#[tokio::test]
+async fn incomplete_provider_stream_is_not_treated_as_success() {
+    let (mut child, url) = server("provider-server.mjs", &[]).await;
+    let mut cfg = config("openai", &url);
+    cfg.endpoint = format!("{url}/truncated/v1");
+    let p = HttpProvider::new(cfg, "fixture-key".into()).unwrap();
+    let error = p
+        .complete(
+            &[Message::new("s", "user", "test".into())],
+            &[],
+            Arc::new(|_| {}),
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap_err();
+    assert!(error.contains("before completion"));
+    child.kill().await.unwrap();
+}
+fn mcp_config(transport: &str, url: String) -> ServerConfig {
+    ServerConfig {
+        id: "fixture".into(),
+        name: "Fixture".into(),
+        transport: transport.into(),
+        command: "node".into(),
+        args: vec![fixture("mcp-server.mjs")],
+        url,
+        env_refs: BTreeMap::new(),
+        env: Default::default(),
+        builtin: false,
+        auto_connect: false,
+        working_directory: None,
+        use_auth: false,
+        enabled: true,
+    }
+}
+#[tokio::test]
+async fn bundled_uc_server_negotiates_lists_tools_and_requires_login() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/uc");
+    assert!(
+        root.join("server.mjs").is_file(),
+        "Run npm run prepare:mcp before native tests"
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let mut c = mcp_config("stdio", String::new());
+    c.id = "uc-forum".into();
+    c.builtin = true;
+    c.command = root
+        .join(if cfg!(target_os = "windows") {
+            "node.exe"
+        } else {
+            "node"
+        })
+        .to_string_lossy()
+        .into_owned();
+    c.args = vec![root.join("server.mjs").to_string_lossy().into_owned()];
+    c.env.insert(
+        "UC_MCP_DATA_DIR".into(),
+        dir.path().to_string_lossy().into_owned(),
+    );
+    c.env.insert("UC_BROWSER".into(), "off".into());
+    let manager = McpManager::default();
+    let tools = manager.connect(&c).await.unwrap();
+    assert_eq!(tools.len(), 9);
+    let status = manager
+        .call(
+            &ToolCall {
+                id: id(),
+                name: "mcp__uc-forum__uc_status".into(),
+                arguments: json!({}),
+                provider_data: None,
+            },
+            &CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    assert!(status.to_string().contains("Session: guest"));
+    let denied = manager
+        .call(
+            &ToolCall {
+                id: id(),
+                name: "mcp__uc-forum__uc_search".into(),
+                arguments: json!({"query":"testing"}),
+                provider_data: None,
+            },
+            &CancellationToken::new(),
+        )
+        .await
+        .unwrap_err();
+    assert!(denied.contains("Sign in to UnknownCheats first"));
+    manager.disconnect(&c.id).await;
+}
+async fn exercise_mcp(c: ServerConfig) {
+    let manager = McpManager::default();
+    let tools = manager.connect(&c).await.unwrap();
+    assert_eq!(tools.len(), 1);
+    assert_eq!(tools[0].name, "mcp__fixture__echo");
+    let result = manager
+        .call(
+            &ToolCall {
+                id: id(),
+                name: tools[0].name.clone(),
+                arguments: json!({"text":"roundtrip"}),
+                provider_data: None,
+            },
+            &CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(result["content"][0]["text"], "roundtrip");
+    manager.disconnect("fixture").await;
+    assert!(manager.statuses().await.is_empty());
+}
+#[tokio::test]
+async fn mcp_stdio_negotiates_discovers_invokes_and_disconnects() {
+    exercise_mcp(mcp_config("stdio", String::new())).await;
+}
+#[tokio::test]
+async fn mcp_streamable_http_roundtrip() {
+    let (mut child, url) = server("mcp-server.mjs", &["--http"]).await;
+    exercise_mcp(mcp_config("http", url)).await;
+    child.kill().await.unwrap();
+}
+fn runtime(dir: &std::path::Path) -> ToolRuntime {
+    ToolRuntime {
+        store: Arc::new(Store::open(&dir.join("test.db")).unwrap()),
+        root: dir.to_path_buf(),
+        session: "fixture".into(),
+        sink: Arc::new(|_| {}),
+        cancel: CancellationToken::new(),
+    }
+}
+#[tokio::test]
+async fn stale_file_version_cannot_overwrite_user_work() {
+    let d = tempfile::tempdir().unwrap();
+    let rt = runtime(d.path());
+    std::fs::write(d.path().join("a.txt"), "first").unwrap();
+    let expected = hash(&Some("first".into()));
+    std::fs::write(d.path().join("a.txt"), "user edit").unwrap();
+    let result = rt
+        .execute(&ToolCall {
+            id: id(),
+            name: "write_file".into(),
+            arguments: json!({"path":"a.txt","content":"agent edit","expectedHash":expected}),
+            provider_data: None,
+        })
+        .await;
+    assert!(result.unwrap_err().contains("conflict"));
+    assert_eq!(
+        std::fs::read_to_string(d.path().join("a.txt")).unwrap(),
+        "user edit"
+    );
+}
+#[tokio::test]
+async fn command_streams_output_and_preserves_failure_exit_code() {
+    let d = tempfile::tempdir().unwrap();
+    let mut rt = runtime(d.path());
+    let captured = Arc::new(Mutex::new(vec![]));
+    let capture = captured.clone();
+    rt.sink = Arc::new(move |e| capture.lock().unwrap().push(e));
+    let output = rt
+        .execute(&ToolCall {
+            id: id(),
+            name: "execute_command".into(),
+            arguments: json!({"command":"echo fixture-output; exit 7","timeoutSeconds":5}),
+            provider_data: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(output["exitCode"], 7);
+    assert_eq!(output["success"], false);
+    assert!(output["output"]
+        .as_str()
+        .unwrap()
+        .contains("fixture-output"));
+    assert!(captured
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|e| e.kind == "terminal"));
+}
+#[tokio::test]
+async fn command_timeout_terminates_promptly() {
+    let d = tempfile::tempdir().unwrap();
+    let rt = runtime(d.path());
+    #[cfg(target_os = "windows")]
+    let command = "Start-Sleep -Seconds 30";
+    #[cfg(not(target_os = "windows"))]
+    let command = "sleep 30";
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(6),
+        rt.execute(&ToolCall {
+            id: id(),
+            name: "execute_command".into(),
+            arguments: json!({"command":command,"timeoutSeconds":1}),
+            provider_data: None,
+        }),
+    )
+    .await
+    .unwrap();
+    assert!(result.unwrap_err().contains("timed out"));
+}

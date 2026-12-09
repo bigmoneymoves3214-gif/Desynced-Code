@@ -1,0 +1,230 @@
+use crate::types::*;
+use rusqlite::{params, Connection};
+use serde::{de::DeserializeOwned, Serialize};
+use std::{path::Path, sync::Mutex};
+
+pub struct Store {
+    db: Mutex<Connection>,
+}
+pub fn migrate_legacy(old: &Path, new: &Path) -> Result<()> {
+    if new.exists() || !old.is_file() {
+        return Ok(());
+    }
+    let source = Connection::open(old).map_err(|e| e.to_string())?;
+    source
+        .execute("VACUUM INTO ?1", [new.to_string_lossy().as_ref()])
+        .map_err(|e| format!("Could not migrate the existing workspace database: {e}"))?;
+    Ok(())
+}
+impl Store {
+    pub fn open(path: &Path) -> Result<Self> {
+        let db = Connection::open(path).map_err(|e| e.to_string())?;
+        db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
+ CREATE TABLE IF NOT EXISTS records (kind TEXT NOT NULL,id TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(kind,id));
+ CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY,session TEXT,body TEXT NOT NULL);
+ CREATE VIRTUAL TABLE IF NOT EXISTS knowledge USING fts5(title,body,source,version);").map_err(|e|e.to_string())?;
+        // A running process cannot survive an application restart. Keep history, clear stale states.
+        let store = Self { db: Mutex::new(db) };
+        for mut session in store.list::<Session>("session")? {
+            if matches!(session.status.as_str(), "running" | "approval") {
+                session.status = "interrupted".into();
+                store.put("session", &session.id, &session)?;
+            }
+        }
+        Ok(store)
+    }
+    pub fn put<T: Serialize>(&self, kind: &str, id: &str, value: &T) -> Result<()> {
+        let body = serde_json::to_string(value).map_err(|e| e.to_string())?;
+        self.db
+            .lock()
+            .map_err(|e| e.to_string())?
+            .execute(
+                "INSERT OR REPLACE INTO records VALUES (?1,?2,?3)",
+                params![kind, id, body],
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+    pub fn list<T: DeserializeOwned>(&self, kind: &str) -> Result<Vec<T>> {
+        let db = self.db.lock().map_err(|e| e.to_string())?;
+        let mut stmt = db
+            .prepare("SELECT body FROM records WHERE kind=?1 ORDER BY rowid")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([kind], |r| r.get::<_, String>(0))
+            .map_err(|e| e.to_string())?;
+        rows.map(|r| {
+            serde_json::from_str(&r.map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+        })
+        .collect()
+    }
+    pub fn get<T: DeserializeOwned>(&self, kind: &str, id: &str) -> Result<T> {
+        let db = self.db.lock().map_err(|e| e.to_string())?;
+        let body: String = db
+            .query_row(
+                "SELECT body FROM records WHERE kind=?1 AND id=?2",
+                params![kind, id],
+                |r| r.get(0),
+            )
+            .map_err(|_| format!("{kind} not found"))?;
+        serde_json::from_str(&body).map_err(|e| e.to_string())
+    }
+    pub fn delete(&self, kind: &str, id: &str) -> Result<()> {
+        self.db
+            .lock()
+            .map_err(|e| e.to_string())?
+            .execute(
+                "DELETE FROM records WHERE kind=?1 AND id=?2",
+                params![kind, id],
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+    pub fn messages(&self, session: &str) -> Result<Vec<Message>> {
+        Ok(self
+            .list::<Message>("message")?
+            .into_iter()
+            .filter(|m| m.session_id == session)
+            .collect())
+    }
+    pub fn status(&self, session: &str, status: &str) -> Result<()> {
+        let mut s: Session = self.get("session", session)?;
+        s.status = status.into();
+        self.put("session", session, &s)
+    }
+    pub fn audit(&self, event: &AgentEvent) -> Result<()> {
+        self.db
+            .lock()
+            .map_err(|e| e.to_string())?
+            .execute(
+                "INSERT INTO audit(session,body) VALUES (?1,?2)",
+                params![
+                    event.session_id,
+                    serde_json::to_string(event).map_err(|e| e.to_string())?
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+    pub fn events(&self, session: &str) -> Result<Vec<AgentEvent>> {
+        let db = self.db.lock().map_err(|e| e.to_string())?;
+        let mut stmt = db
+            .prepare("SELECT body FROM audit WHERE session=?1 ORDER BY id")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([session], |r| r.get::<_, String>(0))
+            .map_err(|e| e.to_string())?;
+        rows.map(|r| {
+            serde_json::from_str(&r.map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+        })
+        .collect()
+    }
+    pub fn index(&self, title: &str, body: &str, source: &str, version: &str) -> Result<()> {
+        let mut db = self.db.lock().map_err(|e| e.to_string())?;
+        let tx = db.transaction().map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM knowledge WHERE source=?1", [source])
+            .map_err(|e| e.to_string())?;
+        for chunk in knowledge_chunks(body) {
+            tx.execute(
+                "INSERT INTO knowledge(title,body,source,version) VALUES (?1,?2,?3,?4)",
+                params![title, chunk, source, version],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        tx.commit().map_err(|e| e.to_string())
+    }
+    pub fn retrieve(&self, query: &str) -> Result<Vec<serde_json::Value>> {
+        let words: Vec<_> = query
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|s| s.len() > 2)
+            .take(16)
+            .map(|s| format!("\"{}\"", s))
+            .collect();
+        if words.is_empty() {
+            return Ok(vec![]);
+        }
+        let db = self.db.lock().map_err(|e| e.to_string())?;
+        let mut stmt=db.prepare("SELECT title,substr(body,1,8000),source,version FROM knowledge WHERE knowledge MATCH ?1 ORDER BY bm25(knowledge) LIMIT 4").map_err(|e|e.to_string())?;
+        let rows=stmt.query_map([words.join(" OR ")],|r|Ok(serde_json::json!({"title":r.get::<_,String>(0)?,"body":r.get::<_,String>(1)?,"source":r.get::<_,String>(2)?,"version":r.get::<_,String>(3)?}))).map_err(|e|e.to_string())?;
+        rows.map(|r| r.map_err(|e| e.to_string())).collect()
+    }
+}
+fn knowledge_chunks(body: &str) -> Vec<String> {
+    let mut chunks = Vec::new();
+    let mut current = String::new();
+    for paragraph in body.split("\n\n") {
+        if current.len() + paragraph.len() > 6000 && !current.is_empty() {
+            chunks.push(std::mem::take(&mut current));
+        }
+        for ch in paragraph.chars() {
+            if current.len() + ch.len_utf8() > 6000 {
+                chunks.push(std::mem::take(&mut current));
+            }
+            current.push(ch);
+        }
+        current.push_str("\n\n");
+    }
+    if !current.trim().is_empty() {
+        chunks.push(current);
+    }
+    chunks
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn rebrand_migrates_database_without_overwriting_existing_data() {
+        let d = tempfile::tempdir().unwrap();
+        let old = d.path().join("old.db");
+        let new = d.path().join("new.db");
+        let s = Store::open(&old).unwrap();
+        s.put("setting", "value", &"legacy").unwrap();
+        migrate_legacy(&old, &new).unwrap();
+        let target = Store::open(&new).unwrap();
+        assert_eq!(target.get::<String>("setting", "value").unwrap(), "legacy");
+        target.put("setting", "value", &"new work").unwrap();
+        migrate_legacy(&old, &new).unwrap();
+        assert_eq!(
+            target.get::<String>("setting", "value").unwrap(),
+            "new work"
+        );
+        assert!(old.exists());
+    }
+    #[test]
+    fn retrieves_relevant_late_document_chunk() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Store::open(&dir.path().join("test.db")).unwrap();
+        let body = format!(
+            "{}\n\nCritical EPROCESS evidence is here.",
+            "irrelevant paragraph ".repeat(1000)
+        );
+        s.index("Research", &body, "fixture:long", "2").unwrap();
+        let r = s.retrieve("EPROCESS").unwrap();
+        assert_eq!(r.len(), 1);
+        assert!(r[0]["body"].as_str().unwrap().contains("Critical EPROCESS"));
+        assert_eq!(r[0]["version"], "2");
+    }
+    #[test]
+    fn persistence_and_retrieval() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test.db");
+        let s = Store::open(&path).unwrap();
+        s.put("setting", "name", &"Desynced").unwrap();
+        s.index(
+            "PE analysis",
+            "Inspect PE sections and imports",
+            "builtin:pe",
+            "1",
+        )
+        .unwrap();
+        assert_eq!(s.retrieve("PE imports").unwrap().len(), 1);
+        drop(s);
+        assert_eq!(
+            Store::open(&path)
+                .unwrap()
+                .get::<String>("setting", "name")
+                .unwrap(),
+            "Desynced"
+        );
+    }
+}

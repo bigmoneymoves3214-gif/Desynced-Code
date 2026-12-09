@@ -1,0 +1,73 @@
+# Validation record
+
+## Scope
+
+Checks run in the development environment on macOS Apple Silicon. Local contract fixtures use generated data and disposable temporary directories. No external model keys or real IDA server were supplied.
+
+Verified on 2026-12-09: 35 native tests and 12 frontend tests passed. Strict TypeScript/production builds and the native Tauri check passed. The macOS `.app` was launched; opening the real project folder and retrieving `EPROCESS` references through native IPC/SQLite were verified. An unsigned Apple Silicon development `.app` and DMG were produced. Windows CI is configured, but has not run in this local session.
+
+## Native tests
+
+`cargo test --manifest-path src-tauri/Cargo.toml --no-default-features`
+
+The suite exercises the independent multi-turn engine; whole-turn context trimming; one-shot cancellation; sensitive permission classification; traversal/symlink rejection; snapshot creation/revert and preservation of newer user work; stale version rejection; SQLite persistence/retrieval; normalized vendor dialects and partial tool-argument assembly; real loopback HTTP streaming/nonstreaming for all provider kinds; split UTF-8/SSE frames; usage normalization; truncated-stream rejection; actual MCP stdio and Streamable HTTP negotiation/discovery/invocation; command output/failure exit codes and timeout.
+
+These are local integration tests, not live-provider interoperability certification. Native credential storage is implemented against the OS API but is not exercised by the unattended suite to avoid modifying the user's credential store.
+
+## Frontend checks
+
+`npm run build` performs strict TypeScript checking and a production Vite build. `npm test` verifies diff line numbers/stats, browser/native boundary behavior, model capability provenance, running-state classification and escaping of untrusted code in syntax highlighting.
+
+Browser UI inspection covered the conversation empty state, navigation, provider configuration dialog and built-in knowledge search. Native project/credential operations intentionally fail in the browser preview.
+
+## Desktop checks
+
+`cargo check --manifest-path src-tauri/Cargo.toml` checks the Tauri application, native IPC registration and bundle configuration on macOS. A successful package build is reported separately when an actual artifact exists; configuration alone is not installer verification.
+
+## Required live acceptance matrix
+
+| Target         | Required check                                                                 | Current evidence                                               |
+| -------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------- |
+| DeepSeek       | User-keyed stream, tools, usage, error and cancellation                        | Local OpenAI-compatible contract fixture only                  |
+| OpenAI         | Compatible Chat Completions model, stream/tools, output limits                 | Local contract fixture only; Responses-only models pending     |
+| Anthropic      | Messages stream/tools, multi-tool results, usage                               | Local contract fixture only                                    |
+| Gemini         | GenerateContent, streamed tools and thought-signature continuation             | Local contract fixture; real model continuation still required |
+| OpenRouter     | Chosen upstream model, capabilities and routing                                | Local compatible contract fixture only                         |
+| Custom         | User endpoint's supported API subset                                           | Local compatible contract fixture only                         |
+| User's IDA MCP | Real schemas, discovery, read operations, explicit edit approval               | No server supplied                                             |
+| macOS Intel    | Launch, credential store, process lifecycle and installer                      | Not run on Intel                                               |
+| Windows 10/11  | Launch, WebView2, Credential Manager, PowerShell/process cleanup and installer | Not run on Windows                                             |
+
+Before release, run a real disposable-project task that reads code, asks to edit, writes a file, requests a test command, records the result and exposes an accurate diff. Also cancel while streaming, deny a tool, restart after an interrupted tool, and modify a file outside the app before an agent write/revert. Record model IDs, API versions, OS builds and failures.
+
+## Desynced update
+
+Verified provider logo assets, the renamed interface and removal of the BETA label. The Windows/kernel/driver skills are version 3.0.0 and are linked to 13 research chapters and a cited release-layout reference. A runtime test verifies that Bypass Permissions executes a native file write and command without approval events. Tests also cover rebrand database migration, per-guest agent leases, Windows platform gating and VM credential redaction. Hyper-V operations have not been exercised on this macOS host; no connected guest is simulated.
+
+The rebuilt Desynced.app was launched successfully. The previously saved project migrated from the former application database, the v2.0.0 Windows skills were visible, and a native VadRoot search returned the indexed offset-reference profile. Provider marks were verified in the packaged native UI.
+
+## VM creation, crash lab and research increment
+
+35 native tests and 12 frontend tests pass, including creation payload/resource validation, guest-scope exclusion under bypass, bounded project staging with symlink/generated/environment exclusions, fail-closed crash classification, native FTS retrieval of VMCS/VMCB/DDI topics, creation-form submission and error reporting. Strict TypeScript/production build and all-target clippy with warnings denied pass.
+
+Both compiled bridges parse with PowerShell 7.7.1 on macOS. A local PowerShell contract check executes actual text creation/replacement/read/hash/stale-write rejection and command failure/UTF-8 handling. It found and fixed a .NET null-string binding issue in atomic replacement. These checks do not use a VM and do not verify Hyper-V cmdlet behavior. Windows PowerShell 5.1 parser/contract checks are configured in CI but have not run in this session.
+
+The library contains 13 root skills, 13 research chapters and one release-layout reference: 3,335 Markdown lines, including 2,593 research-chapter lines at this increment. Local reference links were checked; none were broken. The matrix contains 38 proposed experiments, separately labeled from executed application tests. The AMD current PDF could not be fetched; legacy layout facts use the explicitly pinned corroborating SVM header.
+
+Live acceptance still requires a Windows host: ISO creation and manual install; detached VHDX clone; credential-backed remoting; guest project upload/build; a successful and a failed driver load; a deliberate guest bugcheck with fresh evidence; oversize artifact reporting; checkpoint restoration; nested feature discovery; and confirmation that host driver services/configuration remain untouched. This macOS host cannot supply that evidence.
+
+The rebuilt packaged Desynced.app launched successfully with 27 bundled references and 13 skills / 13 research chapters in session context. Native search for nested_cr3 returned indexed AMD VMCB reference chunks, and the complete chapter opened in the native research reader. The final Apple Silicon DMG checksum was verified with hdiutil.
+
+## Composer permission selector
+
+The message composer now exposes all four saved permission modes beside Send. Selecting a mode uses the existing native settings.permission action and updates application state after persistence succeeds. Sending is held while a mode change is pending; errors retain the prior mode. Modes apply to the next run, matching the existing engine behavior. The selector remains available in compact layouts. Strict frontend build and all 12 frontend tests passed. The rebuilt native app was launched and its four dropdown entries and position beside Send were inspected. No permission broadening was applied during UI inspection.
+
+## Computer Use, bundled MCP, discovery and inline edits
+
+The application now includes selectable per-chat skills, screenshot image input adapters, desktop/guest controls, an integrated UnknownCheats server, periodic configuration/local HTTP discovery and inline snapshot cards. File cards open a unified/split diff with green additions, red removals, line numbers and guarded review/revert actions. Existing tool-result history supplies card identities after restart. Eligible text edits observed during shell/MCP calls also receive snapshots; scope is bounded to 2,000 files / 32 MiB with binary, large, generated and sensitive-name exclusions. Such snapshots record changes observed during a tool, and cannot prove attribution if another actor changes a file concurrently.
+
+Executed checks: 46 native tests, 16 frontend tests and 32 UnknownCheats source tests; strict frontend build/type checking; native checks and all-target clippy with warnings denied. The actual bundled official Node runtime negotiated MCP, discovered all nine UC tools, invoked status and returned the required sign-in gate for a forum request. The first bundled-runtime test caught a dynamic-library dependency in the host's Node executable; the bundle was changed to a verified official standalone distribution and that test passed. npm audit reports no vulnerabilities at this increment.
+
+PowerShell syntax and guest INPUT layout checks passed earlier on macOS without invoking desktop input. Full macOS permission-backed input, Windows desktop/guest interaction and a live external vision-model loop remain unverified. No forum credentials were supplied, so live signed-in forum operations remain unverified. CUA explicitly blocked inspection of the Codex app; the inline edit interaction follows the requested description and is covered by diff/revert UI tests.
+
+The final packaged native app launched with the Computer Use skill in the composer, the built-in UnknownCheats connection and its Sign in/Check session controls. Check session returned “guest (sign in required)”. Existing external MCP configuration was detected and an enabled server connected without manually entering it. No login, desktop permission grant or model request was performed during UI inspection. The rebuilt macOS installer checksum was verified.

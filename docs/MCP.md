@@ -1,0 +1,32 @@
+# Built-in and discovered MCP servers
+
+UnknownCheats is included as a built-in stdio MCP. Its modified source is in `vendor/uc-forum-mcp`; the originally supplied directory is unchanged. The app bundles the server, its required JavaScript dependencies and an official Node 24 LTS runtime verified against the vendor's SHA-256 manifest. An end user does not need npm or a separate Node installation for this built-in server. Chrome or Edge must be installed for browser sign-in; Chromium is not bundled.
+
+Open **MCP servers → UnknownCheats → Sign in**. Complete login and any site verification yourself in the browser. The code does not enter or collect the password. The resulting browser profile/cookies are saved under the application's private data directory. Cookie files use owner-only Unix permissions; Windows relies on the current user's application-data ACLs. Forum tools are gated on verified sign-in. Check session reports guest/unverified state instead of treating an old cookie or a page without a login form as proof of authentication.
+
+The supplied implementation exposes nine tools: search, forums, thread listings, thread reading, post reading, downloads, local indexing, login and status. Local tests cover parsers, cookies, URLs, files, auth failure, actual stdio initialization/discovery/invocation, and app-side login gating with the bundled runtime. Live account access and downloads were not tested because no account was supplied. Site layout changes or Cloudflare challenges can still require user action.
+
+## Discovery
+
+Desynced scans supported configurations on startup and periodically, including user Codex/Claude/Cursor configurations, Claude Desktop configuration, and opened projects' `.mcp.json`, `.codex/config.toml`, `.cursor/mcp.json` and `.vscode/mcp.json`. JSON `mcpServers`/`servers` and TOML `mcp_servers` entries are recognized. Environment secrets are imported into the OS credential store. Entries whose credentials cannot be imported remain disabled. Explicit `cwd` is supported.
+
+Existing user-scope configurations are eligible for automatic connection. New project commands appear disabled for review; **Enable & connect** launches them. Changed executable/arguments/URL/cwd also require review. Enabled saved connections reconnect after restart or a detected transport failure. **Find local MCPs** requests another discovery pass. Disconnect disables automatic reconnection for that saved entry.
+
+The HTTP probe checks `/mcp` and `/` on loopback ports 3001, 8000, 8080, 8123, 8765, 9000, 9876, 12345 and 13337 with bounded timeouts. It accepts a server only after MCP negotiation and tool discovery succeed. This is bounded local discovery, not universal network discovery. Authentication-only endpoints, custom ports/paths, SSE-only transports and other protocols may require configuration. It does not scan LAN machines.
+
+A running stdio process's private pipes cannot be attached to by another app. Desynced starts its own instance from a discovered configuration. Running Streamable HTTP servers can be reused. Unknown formats and malformed entries are skipped. OAuth flows for arbitrary third-party MCPs are not implemented; the existing credential-backed bearer-token option remains available.
+
+Tool calls use the selected permission mode. Bypass Permissions skips per-call prompts. MCP servers are external processes/services with their own authority; the client is not an OS sandbox.
+
+## Source fixes
+
+- Require positive forum-page and session evidence for login.
+- Fail closed when authentication verification fails; never promote a stale cookie to a verified session.
+- Remove browser automation-concealment launch flags.
+- Update Zod to resolve the reported dependency vulnerability.
+- Surface MCP `isError` results as failures in the app.
+- Allow the explicit interactive-login timeout rather than cutting it off at the generic tool timeout.
+
+Third-party notices and the original MIT license are included in the bundled resources. Default built-in operation uses its own profile/cookie directory and does not inherit a CDP browser attachment or raw-cookie override from the launching environment.
+
+Reference configuration shapes: [Codex MCP](https://developers.openai.com/codex/mcp/) and [Claude MCP](https://code.claude.com/docs/en/mcp).
