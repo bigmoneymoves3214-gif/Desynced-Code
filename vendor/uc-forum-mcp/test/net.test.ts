@@ -58,8 +58,10 @@ test('persists cookies with owner-only permissions', async () => {
   await store.persist(file);
   if (process.platform === 'win32') {
     const script = "$ErrorActionPreference='Stop';$sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value;$acl=Get-Acl -LiteralPath $env:UC_COOKIE_TEST_PATH;$allowed=@($acl.Access|Where-Object {$_.AccessControlType -eq 'Allow'}|ForEach-Object {$_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value});@{owner=$sid;protected=$acl.AreAccessRulesProtected;allowed=$allowed}|ConvertTo-Json -Compress";
+    const env: NodeJS.ProcessEnv = { ...process.env, UC_COOKIE_TEST_PATH: file };
+    for (const key of Object.keys(env)) if (key.toLowerCase() === 'psmodulepath') delete env[key];
     const result = JSON.parse(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], {
-      env: { ...process.env, UC_COOKIE_TEST_PATH: file }, encoding: 'utf8', windowsHide: true, timeout: 15000,
+      env, encoding: 'utf8', windowsHide: true, timeout: 15000,
     }));
     assert.equal(result.protected, true);
     assert.deepEqual(result.allowed, [result.owner]);

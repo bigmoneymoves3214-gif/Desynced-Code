@@ -24,8 +24,11 @@ async function protectWindowsCookieFile(file: string): Promise<void> {
   // POSIX mode bits do not restrict Windows access. Set a protected DACL
   // granting only the signed-in account access before writing cookie values.
   const script = "$ErrorActionPreference='Stop';$sid=[Security.Principal.WindowsIdentity]::GetCurrent().User;$acl=New-Object Security.AccessControl.FileSecurity;$acl.SetOwner($sid);$acl.SetAccessRuleProtection($true,$false);$rule=New-Object Security.AccessControl.FileSystemAccessRule($sid,'FullControl','Allow');$acl.AddAccessRule($rule);Set-Acl -LiteralPath $env:UC_PRIVATE_COOKIE_PATH -AclObject $acl";
+  const env: NodeJS.ProcessEnv = { ...process.env, UC_PRIVATE_COOKIE_PATH: file };
+  // A PowerShell 7 parent can export module paths incompatible with 5.1.
+  for (const key of Object.keys(env)) if (key.toLowerCase() === 'psmodulepath') delete env[key];
   await exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], {
-    env: { ...process.env, UC_PRIVATE_COOKIE_PATH: file },
+    env,
     windowsHide: true,
     timeout: 15000,
   });

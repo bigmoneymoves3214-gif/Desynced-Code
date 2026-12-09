@@ -273,6 +273,7 @@ pub async fn host_request(
     }
     let password = payload["password"].as_str().unwrap_or("").to_string();
     let mut command = Command::new("powershell.exe");
+    command.env_remove("PSModulePath");
     command
         .args([
             "-NoLogo",

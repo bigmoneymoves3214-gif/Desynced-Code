@@ -36,6 +36,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: |
+          $env:PSModulePath = "$PSHOME\Modules;${env:ProgramFiles}\WindowsPowerShell\Modules"
           ./scripts/validate-powershell.ps1
           ./scripts/test-guest-contract.ps1
           ./scripts/test-computer-contract.ps1

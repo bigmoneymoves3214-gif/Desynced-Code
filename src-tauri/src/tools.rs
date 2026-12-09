@@ -467,6 +467,7 @@ impl ToolRuntime {
         #[cfg(target_os = "windows")]
         let mut cmd = {
             let mut c = Command::new("powershell.exe");
+            c.env_remove("PSModulePath");
             c.args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", text]);
             c
         };
