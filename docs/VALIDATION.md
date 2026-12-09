@@ -26,17 +26,17 @@ Browser UI inspection covered the conversation empty state, navigation, provider
 
 ## Required live acceptance matrix
 
-| Target         | Required check                                                                 | Current evidence                                               |
-| -------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------- |
-| DeepSeek       | User-keyed stream, tools, usage, error and cancellation                        | Local OpenAI-compatible contract fixture only                  |
-| OpenAI         | Compatible Chat Completions model, stream/tools, output limits                 | Local contract fixture only; Responses-only models pending     |
-| Anthropic      | Messages stream/tools, multi-tool results, usage                               | Local contract fixture only                                    |
-| Gemini         | GenerateContent, streamed tools and thought-signature continuation             | Local contract fixture; real model continuation still required |
-| OpenRouter     | Chosen upstream model, capabilities and routing                                | Local compatible contract fixture only                         |
-| Custom         | User endpoint's supported API subset                                           | Local compatible contract fixture only                         |
-| User's IDA MCP | Real schemas, discovery, read operations, explicit edit approval               | No server supplied                                             |
-| macOS Intel    | Launch, credential store, process lifecycle and installer                      | Not run on Intel                                               |
-| Windows 10/11  | Launch, WebView2, Credential Manager, PowerShell/process cleanup and installer | Not run on Windows                                             |
+| Target         | Required check                                                                 | Current evidence                                                                                                     |
+| -------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| DeepSeek       | User-keyed stream, tools, usage, error and cancellation                        | Local OpenAI-compatible contract fixture only                                                                        |
+| OpenAI         | Compatible Chat Completions model, stream/tools, output limits                 | Local contract fixture only; Responses-only models pending                                                           |
+| Anthropic      | Messages stream/tools, multi-tool results, usage                               | Local contract fixture only                                                                                          |
+| Gemini         | GenerateContent, streamed tools and thought-signature continuation             | Local contract fixture; real model continuation still required                                                       |
+| OpenRouter     | Chosen upstream model, capabilities and routing                                | Local compatible contract fixture only                                                                               |
+| Custom         | User endpoint's supported API subset                                           | Local compatible contract fixture only                                                                               |
+| User's IDA MCP | Real schemas, discovery, read operations, explicit edit approval               | No server supplied                                                                                                   |
+| macOS Intel    | Launch, credential store, process lifecycle and installer                      | Not run on Intel                                                                                                     |
+| Windows 10/11  | Launch, WebView2, Credential Manager, PowerShell/process cleanup and installer | Windows CI release build, EXE install/launch and bundled-runtime checks pass; physical Windows/Hyper-V checks remain |
 
 Before release, run a real disposable-project task that reads code, asks to edit, writes a file, requests a test command, records the result and exposes an accurate diff. Also cancel while streaming, deny a tool, restart after an interrupted tool, and modify a file outside the app before an agent write/revert. Record model IDs, API versions, OS builds and failures.
 
@@ -71,3 +71,17 @@ Executed checks: 46 native tests, 16 frontend tests and 32 UnknownCheats source 
 PowerShell syntax and guest INPUT layout checks passed earlier on macOS without invoking desktop input. Full macOS permission-backed input, Windows desktop/guest interaction and a live external vision-model loop remain unverified. No forum credentials were supplied, so live signed-in forum operations remain unverified. CUA explicitly blocked inspection of the Codex app; the inline edit interaction follows the requested description and is covered by diff/revert UI tests.
 
 The final packaged native app launched with the Computer Use skill in the composer, the built-in UnknownCheats connection and its Sign in/Check session controls. Check session returned “guest (sign in required)”. Existing external MCP configuration was detected and an enabled server connected without manually entering it. No login, desktop permission grant or model request was performed during UI inspection. The rebuilt macOS installer checksum was verified.
+
+## Windows installers and Dispatch (December 9, 2026)
+
+The Windows CI run for source commit `dfce53f` compiled the native release, built both the NSIS EXE and MSI installers, silently installed the EXE, verified the installed MCP server/Playwright/license resources, ran the installed standalone Node 24 runtime, and confirmed that the installed Desynced process opened a native window. SHA-256 manifests and the Windows installation guide are included in the `Desynced-windows-x64` artifact. These packages are unsigned.
+
+[Download the verified Windows installers](https://github.com/bigmoneymoves3214-gif/Desynced-Code/actions/runs/48414201232/artifacts/16342525887). The artifact archive digest and every file in its SHA-256 manifest were verified after download. Both Windows and macOS CI jobs completed successfully; the Windows release suite passed all 49 native tests.
+
+Windows execution found and fixed incompatible PowerShell 7 module-path inheritance, platform-specific test paths and permission assumptions, a redirected-input encoding prefix in the guest command bridge, and the missing explicit MSI icon configuration. Session cookies now receive a protected Windows ACL before any cookie values are written. PowerShell 5.1 bridge parsing, guest text/hash/stale-write/Unicode/exit-code contracts, and the Win32 INPUT layout check passed on the Windows runner. Background MCP, Git and cleanup processes use hidden console windows.
+
+Dispatch uses the existing engine and approval queue. Its real loopback HTTP tests cover pairing expiry/attempt limits/single use, authentication, Origin/Host rejection, device revocation, shutdown, chat creation, persisted diffs and approval resolution. Transcript checks verify chronological ordering, the latest-60-message bound, exclusion of other chats and exclusion of screenshot payloads. UI checks cover native enable/pair/disable actions, phone prompt submission, diff additions and escaping of untrusted model output. The local suites pass 49 native tests, 18 UI tests and 32 MCP source tests, plus strict frontend compilation and all-target clippy with warnings denied. macOS CI also passes.
+
+The rebuilt native app's Dispatch settings page was inspected and left off. The phone connection page was inspected at a 390×844 viewport using a loopback-only static preview; the preview was stopped afterward. Real HTTP behavior is covered separately by the integration tests. The final Apple Silicon app and DMG were rebuilt, and the DMG checksum was verified.
+
+Remaining live acceptance: a physical phone and private-VPN connection; an external provider account; Windows Credential Manager user workflows; Windows desktop input on the user's display configuration; and the Hyper-V/driver-crash matrix above. A hosted Windows build and installer smoke test do not establish that a particular driver, guest image or hypervisor experiment is safe or correct.
