@@ -1,7 +1,21 @@
 param($request)
 $ErrorActionPreference = 'Stop'
 function Invoke-GuestCommand($command, $workingDirectory) {
-    $bootstrap = '$ErrorActionPreference=''Stop'';[Console]::InputEncoding=New-Object Text.UTF8Encoding($false);[Console]::OutputEncoding=New-Object Text.UTF8Encoding($false);$global:LASTEXITCODE=0;& ([ScriptBlock]::Create([Console]::In.ReadToEnd()));$succeeded=$?;$code=$LASTEXITCODE;if(-not $succeeded -and $code -eq 0){$code=1};exit $code'
+    $bootstrap = @'
+$ErrorActionPreference='Stop'
+$ProgressPreference='SilentlyContinue'
+[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
+# .NET Framework may prefix redirected stdin with a BOM. Decode the raw
+# stream explicitly instead of letting that prefix become part of a command.
+$reader=[IO.StreamReader]::new([Console]::OpenStandardInput(),[Text.UTF8Encoding]::new($false),$true)
+$source=$reader.ReadToEnd()
+$global:LASTEXITCODE=0
+& ([ScriptBlock]::Create($source))
+$succeeded=$?
+$code=$LASTEXITCODE
+if(-not $succeeded -and $code -eq 0){$code=1}
+exit $code
+'@
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($bootstrap))
     $info = New-Object Diagnostics.ProcessStartInfo
     $info.FileName = Join-Path $PSHOME $(if ($env:OS -ne 'Windows_NT') { 'pwsh' } elseif ($PSVersionTable.PSEdition -eq 'Core') { 'pwsh.exe' } else { 'powershell.exe' })
