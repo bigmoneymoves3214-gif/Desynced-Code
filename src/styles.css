@@ -4119,15 +4119,15 @@ pre {
   gap: 11px;
   text-align: left;
   width: 100%;
-  border: 1px solid #34343b;
+  border: 1px solid transparent;
   border-radius: 8px;
   padding: 12px 14px;
-  background: #17171c;
+  background: transparent;
   color: #a6a6b1;
 }
 .inline-edit-card:hover {
-  background: #202026;
-  border-color: #4b4b55;
+  background: transparent;
+  color: #dedee7;
 }
 .inline-edit-card > span:first-of-type {
   flex: 1;
