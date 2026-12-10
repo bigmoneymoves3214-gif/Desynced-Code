@@ -1,3 +1,4 @@
+import { CodeIntelligenceSettings } from "./CodeIntelligence";
 import { GlobalInstructions } from "./Instructions";
 import { MiniSettings } from "./Mini";
 import { ProviderIcon } from "./ProviderIcon";
@@ -76,6 +77,7 @@ export function Settings({ data, refresh, notify }: Props) {
             name: "Custom instructions",
             icon: SlidersHorizontal,
           },
+          { id: "code", name: "Code intelligence", icon: SlidersHorizontal },
           { id: "permissions", name: "Permissions", icon: ShieldCheck },
           { id: "dispatch", name: "Dispatch", icon: Network },
           ...(data.hostPlatform === "windows"
@@ -96,6 +98,7 @@ export function Settings({ data, refresh, notify }: Props) {
         ))}
       </nav>
       <div className="settings-content">
+        {tab === "code" && <CodeIntelligenceSettings notify={notify} />}
         {tab === "instructions" && <GlobalInstructions notify={notify} />}
         {tab === "dispatch" && <DispatchSettings notify={notify} />}
         {tab === "vm" && data.hostPlatform === "windows" && (

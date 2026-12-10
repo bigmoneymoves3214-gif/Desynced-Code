@@ -73,7 +73,7 @@ pub fn needs_approval(tool: &str, mode: &str) -> bool {
         return false;
     }
     match tool {
-        "report_goal"
+        "repository_map" | "code_symbols" | "report_goal"
         | "update_plan"
         | "list_directory"
         | "read_file"

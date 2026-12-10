@@ -47,7 +47,8 @@
       }
     },
     "resources": [
-      "resources/uc/"
+      "resources/uc/",
+      "resources/licenses/**/*"
     ]
   }
 }

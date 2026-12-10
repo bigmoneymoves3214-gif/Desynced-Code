@@ -373,6 +373,9 @@ fn agent_binary_report(mut value: Value, strings: bool) -> Value {
 }
 pub fn schemas() -> Vec<ToolSchema> {
     vec![
+ ("repository_map","Build a bounded AST symbol/import map for C/C++, Rust, TypeScript/JavaScript and Python. Content-hash cache refreshes changed files. Query narrows ranked declarations, not semantic references.",json!({"query":{"type":"string","maxLength":200}}),vec![]),
+ ("code_symbols","Read AST declarations, UTF-16 positions and import syntax for one workspace source file (256 KiB limit). Does not execute code.",json!({"path":{"type":"string"}}),vec!["path"]),
+ ("code_navigate","Use a user-configured local language server for semantic definition/reference locations. Starts an external process; follows permissions. Positions are 1-based UTF-16. Configure servers in Settings → Code intelligence.",json!({"path":{"type":"string"},"line":{"type":"integer","minimum":1},"column":{"type":"integer","minimum":1},"operation":{"enum":["definition","references"]}}),vec!["path","line","column","operation"]),
  ("report_goal","Record verified completion or a concrete blocker for the active chat goal.",json!({"status":{"enum":["completed","blocked"]},"evidence":{"type":"string","minLength":1,"maxLength":2000}}),vec!["status","evidence"]),
  ("consult_subagents","Ask up to three independent reviewers to summarize supplied material, review code or plan tests. Each receives only its assignment and context and returns findings without tools.",json!({"tasks":{"type":"array","minItems":1,"maxItems":3,"items":{"type":"object","properties":{"task":{"type":"string","minLength":1,"maxLength":2000},"context":{"type":"string","maxLength":16000}},"required":["task","context"],"additionalProperties":false}}}),vec!["tasks"]),
  ("update_plan","Create or update a concise task plan. Keep exactly one step in_progress at a time; mark completed work truthfully.",json!({"steps":{"type":"array","minItems":1,"maxItems":20,"items":{"type":"object","properties":{"text":{"type":"string","maxLength":200},"status":{"type":"string","enum":["pending","in_progress","completed"]}},"required":["text","status"],"additionalProperties":false}}}),vec!["steps"]),
@@ -404,6 +407,14 @@ impl ToolRuntime {
         let a = &call.arguments;
         let root = &self.root;
         match call.name.as_str() {
+            "code_navigate" => crate::code_intelligence::lsp::navigate(&self.store,root,a,&self.cancel).await,
+            "repository_map" | "code_symbols" => {
+                let store=self.store.clone(); let root=root.clone(); let args=a.clone(); let cancel=self.cancel.clone(); let name=call.name.clone();
+                tokio::task::spawn_blocking(move || {
+                    if name=="code_symbols" {let (index,cached)=crate::code_intelligence::symbols(&store,&root,field(&args,"path")?)?;Ok(json!({"file":index,"cached":cached}))}
+                    else {crate::code_intelligence::map(&store,&root,args["query"].as_str().unwrap_or(""),&cancel)}
+                }).await.map_err(|e|e.to_string())?
+            }
             "update_plan" => {
                 let steps = a["steps"].as_array().ok_or("Missing plan steps")?;
                 if steps

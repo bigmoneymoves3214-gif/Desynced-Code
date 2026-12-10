@@ -2,6 +2,7 @@ pub mod binary;
 pub mod builtin_mcp;
 pub mod chat_links;
 pub mod computer;
+pub mod code_intelligence;
 pub mod credentials;
 #[cfg(feature = "desktop")]
 mod desktop;

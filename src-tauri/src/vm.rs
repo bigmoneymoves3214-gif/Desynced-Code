@@ -162,6 +162,8 @@ pub fn allowed_in_guest_session(tool: &str) -> bool {
     matches!(
         tool,
         "update_plan"
+            | "repository_map"
+            | "code_symbols"
             | "report_goal"
             | "consult_subagents"
             | "list_directory"

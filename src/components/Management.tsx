@@ -1,3 +1,4 @@
+import { RepositoryMap } from "./CodeIntelligence";
 import { ProjectGuidance } from "./Instructions";
 import { UnknownCheatsIcon } from "./McpBrand";
 import { Choice } from "./Choice";
@@ -271,6 +272,7 @@ export function Projects({
                 instructions
               </button>
               <ProjectGuidance id={details.id} />
+              <RepositoryMap key={details.id} id={details.id} notify={notify} />
             </div>
           </div>
         </Modal>
