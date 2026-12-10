@@ -33,6 +33,8 @@ Keys are stored with `keyring` in macOS Keychain or Windows Credential Manager. 
 
 ## What works
 
+- A local [reversing workbench](docs/REVERSING-TOOLS.md): PE metadata, hashes, imports/exports, PDB identity, hex/strings views, exact 64-bit address conversions, and reusable debugging workflow drafts. The agent can use the same read-only binary tools inside its workspace.
+- Subtle page/dialog/menu motion and control feedback, with operating-system reduced-motion support and stable streamed text.
 - Local projects; persisted conversations; rename/delete/search; model selection per session and changes between runs; text/code attachments; Markdown and code highlighting.
 - OpenAI-compatible adapters for DeepSeek, OpenAI, OpenRouter and custom endpoints; native Anthropic Messages and Gemini GenerateContent adapters. Streaming, tool-call assembly, cancellation, bounded retry for 429/5xx, usage normalization and optional configured price estimates.
 - Provider-independent agent loop, structured plans, schema-validated native/MCP tools, bounded context by complete turns, error feedback, verification reminders and a 40-iteration limit.

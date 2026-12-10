@@ -1,0 +1,178 @@
+/* Motion belongs to mounted surfaces, never to streamed text or list layout. */
+:root {
+  --motion-fast: 130ms;
+  --motion-enter: 220ms;
+  --motion-ease: cubic-bezier(0.2, 0.75, 0.25, 1);
+}
+
+@keyframes desynced-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes desynced-surface {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes desynced-dialog {
+  from {
+    opacity: 0;
+    transform: translateY(7px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes desynced-toast {
+  /* Preserve the fixed toast's horizontal centering throughout its entrance. */
+  from {
+    opacity: 0;
+    transform: translate(-50%, 7px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+.page,
+.settings-layout {
+  /* These surfaces may contain fixed dialogs; opacity keeps their containing
+     block stable while a page opens. */
+  animation: desynced-fade var(--motion-enter) var(--motion-ease);
+}
+
+.welcome {
+  animation: desynced-fade 280ms var(--motion-ease);
+}
+
+.modal-scrim {
+  /* Moving the full-screen scrim also moves its hit area and backdrop. */
+  animation: desynced-fade 160ms ease-out;
+}
+
+.modal {
+  animation: desynced-dialog var(--motion-enter) var(--motion-ease);
+  transform-origin: center;
+}
+
+.session-menu,
+.skill-popover,
+.terminal-panel {
+  animation: desynced-surface 160ms var(--motion-ease);
+}
+
+.toast {
+  animation: desynced-toast 200ms var(--motion-ease);
+}
+
+/* Reopening a long chat should not animate its entire saved history. A user
+   message gets a small arrival cue; assistant text stays stable while streaming
+   and when the completed message replaces its streamed preview. */
+.message {
+  animation: none;
+}
+
+.conversation > .message.user:nth-last-of-type(-n + 3),
+.conversation-notice,
+.attachments > span {
+  animation: desynced-fade 160ms ease-out;
+}
+
+.button,
+.icon-button,
+.new-session-button,
+.send-button {
+  transition:
+    background-color var(--motion-fast) ease,
+    border-color var(--motion-fast) ease,
+    color var(--motion-fast) ease,
+    box-shadow var(--motion-fast) ease,
+    transform 100ms ease-out;
+}
+
+.main-nav > button,
+.settings-nav > button,
+.sidebar-settings,
+.recent-session,
+.tabs > button,
+.segmented > button,
+.command-results > button,
+.skill-option {
+  transition:
+    background-color var(--motion-fast) ease,
+    border-color var(--motion-fast) ease,
+    color var(--motion-fast) ease;
+}
+
+.provider-card,
+.project-card,
+.skill-card,
+.inline-edit-card {
+  transition:
+    border-color 170ms ease,
+    background-color 170ms ease,
+    box-shadow 170ms ease;
+}
+
+.icon-button:active:not(:disabled),
+.new-session-button:active:not(:disabled),
+.send-button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.button:focus-visible,
+.icon-button:focus-visible,
+.new-session-button:focus-visible,
+.send-button:focus-visible,
+.main-nav > button:focus-visible,
+.settings-nav > button:focus-visible,
+.sidebar-settings:focus-visible,
+.recent-select:focus-visible,
+.tabs > button:focus-visible,
+.segmented > button:focus-visible,
+.inline-edit-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+/* Keep resizing under the pointer immediate rather than interpolating widths. */
+.sidebar {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+
+  .button:active:not(:disabled),
+  .icon-button:active:not(:disabled),
+  .new-session-button:active:not(:disabled),
+  .send-button:active:not(:disabled) {
+    transform: none;
+  }
+
+  .thinking-dots > i,
+  .thinking-dots > span,
+  .status-dot.running {
+    opacity: 1;
+  }
+}

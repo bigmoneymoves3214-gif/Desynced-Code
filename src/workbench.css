@@ -1,0 +1,558 @@
+.workbench {
+  max-width: 1500px;
+  margin: 0 auto;
+  overflow-x: hidden;
+}
+.wb-tabs,
+.wb-detail-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 24px;
+  overflow-x: auto;
+}
+.wb-tabs button,
+.wb-detail-tabs button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 15px;
+  color: var(--muted);
+  border-bottom: 2px solid transparent;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.wb-tabs button[aria-selected="true"],
+.wb-detail-tabs button[aria-selected="true"] {
+  color: #ececf1;
+  border-bottom-color: var(--accent);
+  background: linear-gradient(0deg, #ec514a0b, transparent);
+}
+.wb-tabs button:hover,
+.wb-detail-tabs button:hover {
+  color: #eee;
+}
+.wb-detail-tabs {
+  margin-top: 24px;
+  margin-bottom: 20px;
+}
+.wb-detail-tabs button {
+  font-size: 12px;
+  padding: 10px 12px;
+}
+.wb-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin: 0 0 18px;
+}
+.wb-file {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+.wb-file > svg {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.wb-file > div {
+  min-width: 0;
+}
+.wb-file strong,
+.wb-file span {
+  display: block;
+}
+.wb-file strong {
+  font-size: 15px;
+}
+.wb-file span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 12px;
+  max-width: 800px;
+  margin-top: 5px;
+}
+.wb-empty {
+  padding: 65px 20px;
+  text-align: center;
+  border: 1px dashed #303037;
+  border-radius: 12px;
+  color: var(--muted);
+}
+.wb-empty > svg {
+  margin: auto auto 14px;
+  opacity: 0.75;
+}
+.wb-empty h2 {
+  font-size: 18px;
+  color: #d6d6de;
+  margin-bottom: 10px;
+}
+.wb-empty p {
+  font-size: 13px;
+}
+.wb-empty > span {
+  display: block;
+  font-size: 12px;
+  margin-top: 8px;
+}
+.wb-error {
+  padding: 12px 15px;
+  color: #ffc1b9;
+  border: 1px solid #743e39;
+  background: #391d1b;
+  border-radius: 9px;
+  margin: 15px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.wb-metadata {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--border);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  margin-bottom: 16px;
+}
+.wb-metadata > div {
+  padding: 16px;
+  background: var(--panel);
+  min-width: 0;
+}
+.wb-metadata span,
+.wb-hash span {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  margin-bottom: 7px;
+}
+.workbench code,
+.workbench pre {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+.wb-metadata code {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.wb-hash {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  justify-content: space-between;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 15px 16px;
+  margin-bottom: 16px;
+}
+.wb-hash code {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+.wb-flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 18px 0;
+}
+.wb-panel {
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  margin-bottom: 20px;
+}
+.wb-panel h2 {
+  font-size: 18px;
+  margin-bottom: 8px;
+}
+.wb-panel h3 {
+  font-size: 14px;
+  margin-bottom: 14px;
+}
+.wb-panel .muted {
+  font-size: 12px;
+  line-height: 1.8;
+}
+.wb-definition {
+  display: grid;
+  grid-template-columns: 70px 1fr;
+  gap: 12px;
+  font-size: 12px;
+}
+.wb-definition dt {
+  color: var(--muted);
+}
+.wb-definition dd {
+  overflow-wrap: anywhere;
+  min-width: 0;
+  font-family: ui-monospace, Consolas, monospace;
+}
+.wb-table-wrap {
+  overflow: auto;
+  max-width: 100%;
+  margin-bottom: 15px;
+}
+.workbench table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  text-align: left;
+}
+.workbench th {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  padding: 12px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+.workbench td {
+  padding: 12px;
+  border-bottom: 1px solid #25252a;
+  vertical-align: top;
+}
+.workbench tbody tr:hover {
+  background: #ffffff03;
+}
+.workbench td small {
+  display: block;
+  color: var(--muted);
+  font-size: 10px;
+  margin-top: 4px;
+}
+.wb-caption {
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.8;
+  margin: 14px 0 0;
+}
+.wb-entropy {
+  display: block;
+  min-height: 3px;
+  background: #cda575;
+  border-radius: 4px;
+  margin-top: 7px;
+  max-width: 70px;
+}
+.wb-search {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  padding: 10px 12px;
+  border-radius: 8px;
+  margin-bottom: 18px;
+  max-width: 440px;
+}
+.wb-search input {
+  background: transparent;
+  border: 0;
+  outline: none;
+  color: #e3e3e8;
+  width: 100%;
+  font-size: 12px;
+}
+.wb-symbols details {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  margin-bottom: 8px;
+  background: var(--panel);
+}
+.wb-symbols summary {
+  padding: 13px;
+  cursor: pointer;
+  font-size: 12px;
+}
+.wb-symbols summary > .badge {
+  margin-left: 15px;
+}
+.wb-symbols pre {
+  padding: 15px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.8;
+  font-size: 12px;
+  border-top: 1px solid var(--border);
+}
+.wb-inline-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.wb-inline-label input,
+.wb-address-form input,
+.wb-address-form select,
+.wb-project-filter select {
+  border: 1px solid #34343c;
+  background: #101013;
+  border-radius: 7px;
+  padding: 9px 10px;
+  color: #dedee5;
+  font:
+    12px ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+  min-width: 0;
+  outline: none;
+}
+.wb-inline-label input:focus,
+.wb-address-form input:focus,
+.wb-address-form select:focus,
+.wb-project-filter select:focus {
+  border-color: #b85149;
+  box-shadow: 0 0 0 2px #b8514922;
+}
+.wb-inline-label input[type="number"] {
+  width: 70px;
+}
+.wb-grow {
+  flex: 1;
+}
+.wb-grow input {
+  flex: 1;
+}
+.wb-pager {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+.wb-backward {
+  transform: rotate(180deg);
+}
+.wb-hex {
+  font-size: 12px;
+  line-height: 1.9;
+  white-space: pre;
+  overflow: auto;
+  tab-size: 2;
+  color: #bfc4d2;
+  padding: 12px;
+  background: #0d0d10;
+  border-radius: 7px;
+  min-height: 100px;
+}
+.wb-string-text {
+  min-width: 250px;
+  max-width: 700px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.wb-warnings {
+  border-left: 3px solid #be925c;
+  background: #be925c08;
+  padding: 15px 18px;
+  margin: 20px 0;
+  font-size: 12px;
+  color: #c5b39d;
+  border-radius: 0 7px 7px 0;
+}
+.wb-warnings h3 {
+  font-weight: 600;
+  font-size: 12px;
+  margin-bottom: 8px;
+}
+.wb-warnings ul {
+  margin: 0;
+  padding-left: 18px;
+  list-style: disc;
+  line-height: 1.9;
+}
+.wb-address-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.3fr;
+  gap: 15px;
+  margin: 23px 0;
+}
+.wb-address-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.wb-address-results {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.wb-address-results > div {
+  position: relative;
+  border: 1px solid #303039;
+  background: #0c0c0f;
+  padding: 16px;
+  border-radius: 8px;
+  min-width: 0;
+}
+.wb-address-results span,
+.wb-address-results small {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+}
+.wb-address-results strong {
+  display: block;
+  font-size: 16px;
+  font-weight: 500;
+  margin: 10px 24px 10px 0;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  overflow-wrap: anywhere;
+  color: #e0e0e8;
+}
+.wb-address-results .icon-button {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+}
+.wb-workflows h2 {
+  font-size: 18px;
+}
+.wb-workflows > .wb-toolbar p {
+  font-size: 12px;
+  max-width: 650px;
+  margin-top: 7px;
+}
+.wb-project-filter {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 12px;
+  color: var(--muted);
+  margin: 20px 0 26px;
+}
+.wb-project-filter select {
+  font-family: inherit;
+  max-width: 330px;
+}
+.wb-workflow-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin: 15px 0 26px;
+}
+.wb-workflow-card {
+  border: 1px solid var(--border);
+  background: var(--panel);
+  border-radius: 10px;
+  padding: 19px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.wb-workflow-card > div:first-child {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 14px;
+  color: var(--muted);
+}
+.wb-workflow-card h3 {
+  font-size: 14px;
+  margin-bottom: 9px;
+}
+.wb-workflow-card > p {
+  font-size: 12px;
+  color: #9697a3;
+  line-height: 1.8;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin-bottom: 18px;
+}
+.wb-workflow-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: auto;
+}
+.wb-workflow-actions .button {
+  font-size: 11px;
+  padding: 8px 10px;
+}
+.wb-workflow-actions .icon-button {
+  margin-left: auto;
+}
+.wb-preset-heading {
+  margin-top: 32px;
+}
+.workbench .form textarea {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  line-height: 1.7;
+}
+.workbench .form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.workbench .button {
+  flex-shrink: 0;
+}
+@media (max-width: 1200px) {
+  .wb-metadata {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .wb-address-form {
+    grid-template-columns: 1fr 1fr;
+  }
+  .wb-address-form label:last-child {
+    grid-column: 1/-1;
+  }
+  .wb-address-results {
+    grid-template-columns: 1fr;
+  }
+  .wb-workflow-grid {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 700px) {
+  .wb-metadata {
+    grid-template-columns: 1fr;
+  }
+  .wb-toolbar {
+    align-items: stretch;
+  }
+  .wb-inline-label {
+    flex-wrap: wrap;
+  }
+  .wb-inline-label input {
+    max-width: 100%;
+  }
+  .wb-panel {
+    padding: 14px;
+  }
+  .wb-address-form {
+    grid-template-columns: 1fr;
+  }
+  .wb-workflow-actions {
+    gap: 6px;
+  }
+  .wb-tabs button {
+    padding: 10px;
+    font-size: 12px;
+  }
+  .wb-hash {
+    padding: 12px;
+  }
+  .wb-definition {
+    grid-template-columns: 1fr;
+  }
+  .wb-definition dt {
+    margin-top: 8px;
+  }
+}

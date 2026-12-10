@@ -8,6 +8,7 @@ import {
   GitCompareArrows,
   Network,
   BookOpen,
+  Bug,
   Settings,
   Search,
   PanelLeftClose,
@@ -49,6 +50,7 @@ import { Chat, Activity } from "./components/Chat";
 import { Settings as SettingsPage } from "./components/Settings";
 import { Changes } from "./components/Changes";
 import { Projects, Agents, MCP, Knowledge } from "./components/Management";
+import { Workbench } from "./components/Workbench";
 const navigation: { id: Page; name: string; icon: typeof MessageSquare }[] = [
   { id: "chats", name: "Chats", icon: MessageSquare },
   { id: "projects", name: "Projects", icon: FolderOpen },
@@ -56,6 +58,7 @@ const navigation: { id: Page; name: string; icon: typeof MessageSquare }[] = [
   { id: "changes", name: "Changes", icon: GitCompareArrows },
   { id: "mcp", name: "MCP servers", icon: Network },
   { id: "skills", name: "Skills & knowledge", icon: BookOpen },
+  { id: "tools", name: "Tools", icon: Bug },
 ];
 export default function App() {
   const [data, setData] = useState<Bootstrap>(emptyState),
@@ -684,6 +687,40 @@ export default function App() {
                 )}{" "}
                 {page === "mcp" && <MCP {...shared} />}{" "}
                 {page === "skills" && <Knowledge notify={notify} />}{" "}
+                {page === "tools" && (
+                  <Workbench
+                    data={data}
+                    notify={notify}
+                    onUse={(prompt, targetProject) => {
+                      if (draft.trim()) {
+                        notify(
+                          "You have an unsent message. Send or clear it before preparing a workflow.",
+                          true,
+                        );
+                        return;
+                      }
+                      if (
+                        targetProject &&
+                        !data.projects.some((p) => p.id === targetProject)
+                      ) {
+                        notify(
+                          "This workflow's project is unavailable. Edit its project first.",
+                          true,
+                        );
+                        return;
+                      }
+                      newSession();
+                      if (targetProject) {
+                        if (targetProject !== projectId) {
+                          setExecutionTarget("");
+                          setEnabledSkills([]);
+                        }
+                        setProjectId(targetProject);
+                      }
+                      setDraft(prompt);
+                    }}
+                  />
+                )}
                 {page === "chats" && (
                   <div className="page">
                     <div className="page-heading">

@@ -6,7 +6,8 @@ export type Page =
   | "changes"
   | "mcp"
   | "skills"
-  | "settings";
+  | "settings"
+  | "tools";
 export interface Project {
   id: string;
   name: string;

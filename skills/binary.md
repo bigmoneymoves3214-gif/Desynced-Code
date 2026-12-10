@@ -1,6 +1,6 @@
 ---
 name: PE, ELF and Mach-O analysis
-version: 1.0.0
+version: 1.1.0
 tags: pe, elf, mach-o, binary, sections, imports, exports, pdb
 source: Desynced editorial reference; platform file-format specifications
 ---
@@ -16,3 +16,14 @@ Mach-O: determine thin/fat container, architecture slice, endianness and bounds 
 Example: reconstruct a PE RVA by first locating a section where the RVA falls in the permitted virtual span, then verify the corresponding raw offset against SizeOfRawData and total file length. Never silently read a virtual zero-fill area from unrelated file bytes.
 
 References: https://learn.microsoft.com/en-us/windows/win32/debug/pe-format ; https://refspecs.linuxfoundation.org/elf/elf.pdf ; Apple Mach-O loader headers and platform toolchain documentation.
+
+
+## Desynced binary tools
+
+For a workspace sample, call `inspect_binary` before suggesting executable tests. It computes a SHA-256 and reads PE headers, section ranges/permissions/entropy, data directories, bounded imports and exports, and CodeView PDB identity when present. `read_binary_hex` takes a **file offset**, with at most 4096 bytes per request. `extract_binary_strings` extracts bounded printable ASCII and UTF-16LE forms with literal filtering; it is not a complete arbitrary-language Unicode scan. Report truncation and malformed-image warnings.
+
+The Tools page offers the same read-only inspection for a user-selected file on this computer. Its address calculator uses an image base plus PE section/header mappings. A preferred image base is not proof of the runtime load address: use the actual module base for ASLR-loaded images. Header RVAs map only inside SizeOfHeaders and the file. A virtual zero-fill tail has no raw-file backing. Overlapping sections can make translation ambiguous. The certificate directory uses a file offset rather than an RVA.
+
+These operations do not load the image, run a driver, disassemble instructions, fetch symbols, validate a PDB against a separate file, or verify Authenticode trust. Mitigation flags describe image configuration, not proof of runtime enforcement. High section entropy alone does not establish packing or maliciousness. A PE timestamp may be zero, reproducible-build metadata, stale or manipulated. Preserve the sample and use the exact file hash when comparing findings across builds.
+
+The agent's binary tools remain confined to its workspace. VM-bound chats do not silently analyze host files: collect a guest artifact into the project or use an explicitly scoped guest workflow. For runtime experiments, use the configured disposable guest, an existing checkpoint, and matching build/PDB evidence.

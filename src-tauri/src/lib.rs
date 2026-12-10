@@ -1,3 +1,4 @@
+pub mod binary;
 pub mod builtin_mcp;
 pub mod computer;
 pub mod credentials;
@@ -18,5 +19,6 @@ pub mod store;
 pub mod tools;
 pub mod types;
 pub mod vm;
+pub mod workflows;
 #[cfg(feature = "desktop")]
 pub use desktop::run;

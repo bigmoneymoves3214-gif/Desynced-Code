@@ -46,6 +46,15 @@ export async function chooseDocument(): Promise<string | null> {
   });
   return typeof path === "string" ? path : null;
 }
+export async function chooseBinaryFile(): Promise<string | null> {
+  if (!native)
+    throw new Error("Open the desktop app to inspect a local binary.");
+  const path = await open({
+    multiple: false,
+    title: "Open a binary for inspection",
+  });
+  return typeof path === "string" ? path : null;
+}
 export const providerPresets = [
   {
     kind: "deepseek",

@@ -73,8 +73,17 @@ pub fn needs_approval(tool: &str, mode: &str) -> bool {
         return false;
     }
     match tool {
-        "update_plan" | "list_directory" | "read_file" | "search_files" | "search_contents"
-        | "file_metadata" | "git_status" | "git_history" => false,
+        "update_plan"
+        | "list_directory"
+        | "read_file"
+        | "search_files"
+        | "search_contents"
+        | "file_metadata"
+        | "git_status"
+        | "git_history"
+        | "inspect_binary"
+        | "read_binary_hex"
+        | "extract_binary_strings" => false,
         "write_file" | "rename_file" => mode != "trusted",
         _ => true,
     }
