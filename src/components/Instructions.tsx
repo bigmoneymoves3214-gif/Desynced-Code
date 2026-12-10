@@ -24,7 +24,7 @@ export function GlobalInstructions({
     };
   }, [notify]);
   return (
-    <section className="form-section">
+    <section className="form code-settings">
       <h1>Custom instructions</h1>
       <p>
         Personal defaults for every project. Project instructions and applicable

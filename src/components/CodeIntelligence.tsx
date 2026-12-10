@@ -38,7 +38,7 @@ export function CodeIntelligenceSettings({
   const update = (i: number, change: Partial<Server>) =>
     setServers((old) => old.map((s, n) => (n === i ? { ...s, ...change } : s)));
   return (
-    <section className="form-section">
+    <section className="form code-settings">
       <h1>Code intelligence</h1>
       <p>
         AST symbol maps work automatically for C/C++, Rust,
@@ -58,7 +58,7 @@ export function CodeIntelligenceSettings({
       ) : (
         <>
           {servers.map((server, i) => (
-            <fieldset className="form-section" key={i} disabled={busy}>
+            <fieldset className="form language-server" key={i} disabled={busy}>
               <legend>Server {i + 1}</legend>
               <label>
                 Language
