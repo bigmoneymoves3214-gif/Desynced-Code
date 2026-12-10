@@ -140,6 +140,9 @@ impl Dispatch {
         )
     }
     pub async fn enable(self: &Arc<Self>, port: u16) -> Result<Value> {
+        self.listen(Ipv4Addr::UNSPECIFIED, port).await
+    }
+    async fn listen(self: &Arc<Self>, address: Ipv4Addr, port: u16) -> Result<Value> {
         let _guard = self.transition.lock().await;
         if self.service.lock().map_err(|e| e.to_string())?.is_some() {
             return self.status();
@@ -147,7 +150,7 @@ impl Dispatch {
         if port != 0 && port < 1024 {
             return Err("Choose a port between 1024 and 65535".into());
         }
-        let listener = TcpListener::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), port))
+        let listener = TcpListener::bind(SocketAddr::new(IpAddr::V4(address), port))
             .await
             .map_err(|e| format!("Could not start Dispatch: {e}"))?;
         let port = listener.local_addr().map_err(|e| e.to_string())?.port();
@@ -590,6 +593,46 @@ mod tests {
         let status = d.enable(0).await.unwrap();
         let url = format!("http://127.0.0.1:{}", status["port"]);
         (dir, d, url)
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "requires a production frontend build and an installed browser"]
+    async fn built_dispatch_workspace() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(Store::open(&dir.path().join("browser-test.db")).unwrap());
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap();
+        let d = Dispatch::new(
+            Arc::new(Engine::new(store)),
+            Arc::new(|_| {}),
+            Arc::new(move |path| {
+                let mime = match path.rsplit('.').next()? {
+                    "html" => "text/html",
+                    "js" => "text/javascript",
+                    "css" => "text/css",
+                    "svg" => "image/svg+xml",
+                    _ => return None,
+                };
+                Some((
+                    mime.to_string(),
+                    std::fs::read(root.join("dist").join(path)).ok()?,
+                ))
+            }),
+        );
+        let status = d.listen(Ipv4Addr::LOCALHOST, 0).await.unwrap();
+        let url = format!("http://127.0.0.1:{}", status["port"]);
+        let pair = d.pair_code().unwrap();
+        let code = pair["pairing"]["code"].as_str().unwrap();
+        let node = std::env::var("DESYNCED_UI_TEST_NODE").unwrap_or_else(|_| "node".into());
+        let result = tokio::process::Command::new(node)
+            .arg(root.join("scripts/test-dispatch-workspace.mjs"))
+            .arg(url)
+            .env("DESYNCED_FIXTURE_CODE", code)
+            .status()
+            .await
+            .unwrap();
+        d.disable().await.unwrap();
+        assert!(result.success(), "Dispatch browser test failed");
     }
     async fn paired(d: &Dispatch, url: &str) -> String {
         let code = d.pair_code().unwrap()["pairing"]["code"]

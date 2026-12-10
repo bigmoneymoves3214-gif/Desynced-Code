@@ -216,7 +216,7 @@ impl McpManager {
                     })
                 });
             if !verified {
-                return Err("Sign in to UnknownCheats first: open MCP servers → UnknownCheats → Sign in. Complete login yourself in the browser; the agent does not receive your password.".into());
+                return Err("Open MCP servers → UnknownCheats → Connect Chrome to check your forum session.".into());
             }
         }
         let params = CallToolRequestParam {

@@ -542,19 +542,6 @@ a:focus-visible {
   position: fixed;
   inset: 0 auto auto -10000px;
 }
-.composer-context {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 6px;
-  color: var(--muted);
-  font-size: 11px;
-  border-radius: 5px;
-}
-.composer-context:hover {
-  background: var(--raised);
-  color: #eee;
-}
 .composer-footer .workspace-select,
 .composer-footer .workspace-select > button,
 .composer-footer .workspace-select .choice-trigger {
@@ -605,4 +592,43 @@ a:focus-visible {
   color: #eee;
   border-color: #444;
   background: #282828;
+}
+.context-meter {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+.context-meter > button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 32px;
+  color: var(--muted);
+  border-radius: 6px;
+}
+.context-meter > button:hover,
+.context-meter > button:focus-visible {
+  color: #eee;
+  background: var(--raised);
+}
+.context-tip {
+  position: absolute;
+  z-index: 8;
+  bottom: calc(100% + 6px);
+  right: 0;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  padding: 5px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: #262626;
+  color: #eee;
+  font:
+    12px ui-monospace,
+    monospace;
+}
+.context-meter:hover .context-tip,
+.context-meter:focus-within .context-tip {
+  opacity: 1;
 }

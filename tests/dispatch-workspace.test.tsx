@@ -97,6 +97,7 @@ it("pairs into the desktop workspace, shows actual context usage, sends a prompt
   await screen.findByText(/Reviewed the file/);
   expect(view.container.querySelector(".markdown img")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Open context details" }));
+  expect(screen.getByRole("tooltip")).toHaveTextContent("322/32k");
   expect(await screen.findByText("310 input tokens")).toBeVisible();
   expect(screen.getByText("32,000")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Close context" }));

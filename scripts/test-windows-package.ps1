@@ -6,12 +6,6 @@ if ($installer.Count -ne 1) { throw 'Expected exactly one Windows NSIS installer
 $testRoot = Join-Path ([IO.Path]::GetTempPath()) ('desynced-package-' + [guid]::NewGuid().ToString('N'))
 $installRoot = Join-Path $testRoot 'Installed'
 $app = $null
-function Get-LoopbackPort {
-    $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
-    $listener.Start()
-    try { return $listener.LocalEndpoint.Port } finally { $listener.Stop() }
-}
-$oldWebviewArguments = $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
 $oldAppData = $env:APPDATA
 $oldLocalAppData = $env:LOCALAPPDATA
 try {
@@ -31,8 +25,6 @@ try {
     $env:APPDATA = Join-Path $testRoot 'AppData/Roaming'
     $env:LOCALAPPDATA = Join-Path $testRoot 'AppData/Local'
     New-Item -ItemType Directory -Force $env:APPDATA, $env:LOCALAPPDATA | Out-Null
-    $debugPort = Get-LoopbackPort
-    $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-address=127.0.0.1 --remote-debugging-port=$debugPort"
     $app = Start-Process -FilePath $exe -PassThru
     $deadline = [DateTime]::UtcNow.AddSeconds(30)
     do {
@@ -41,15 +33,15 @@ try {
         if ($app.HasExited) { throw ('Installed app exited during startup: ' + $app.ExitCode) }
     } while ($app.MainWindowHandle -eq [IntPtr]::Zero -and [DateTime]::UtcNow -lt $deadline)
     if ($app.MainWindowHandle -eq [IntPtr]::Zero) { throw 'Installed app did not open a native window.' }
-    $dispatchPort = Get-LoopbackPort
-    & $runtime (Join-Path $PSScriptRoot 'test-installed-workspace.mjs') $debugPort $dispatchPort
-    if ($LASTEXITCODE -ne 0) { throw 'Installed desktop and Dispatch UI smoke test failed.' }
+    $env:DESYNCED_UI_TEST_NODE = $runtime
+    cargo test --manifest-path (Join-Path $projectRoot 'src-tauri/Cargo.toml') --release --lib built_dispatch_workspace -- --ignored
+    if ($LASTEXITCODE -ne 0) { throw 'Windows Dispatch browser test failed.' }
     Write-Host ('Installed EXE opened a native window; bundled Node runtime: ' + $version)
 } finally {
     if ($app -and -not $app.HasExited) {
         & taskkill.exe /PID $app.Id /T /F 2>$null | Out-Null
     }
-    $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $oldWebviewArguments
+    Remove-Item Env:\DESYNCED_UI_TEST_NODE -ErrorAction SilentlyContinue
     $env:APPDATA = $oldAppData
     $env:LOCALAPPDATA = $oldLocalAppData
     $uninstaller = Join-Path $installRoot 'uninstall.exe'

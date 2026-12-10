@@ -1,4 +1,5 @@
 import { remote } from "../lib/dispatch";
+import { ContextMeter, contextUsage } from "./ContextMeter";
 import { Choice } from "./Choice";
 import { ProviderIcon } from "./ProviderIcon";
 import { SkillPicker } from "./SkillPicker";
@@ -6,7 +7,6 @@ import { EditPreview } from "./EditPreview";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowUp,
-  PanelRightOpen,
   Paperclip,
   Square,
   FolderOpen,
@@ -116,15 +116,12 @@ export function Chat({
     .map((e) => String(e.data.text || ""))
     .join("")
     .slice(-100000);
-  const lastInput = messages
-    .slice()
-    .reverse()
-    .find((m) => m.usage.inputTokens > 0)?.usage.inputTokens;
+  const context = contextUsage(
+    messages,
+    draft.length +
+      attachments.reduce((total, file) => total + file.text.length, 0),
+  );
   const limit = provider?.config.capabilities.contextWindow;
-  const contextLabel =
-    lastInput && limit
-      ? `${Math.round((100 * lastInput) / limit)}% context`
-      : "Context";
   const followTail = useRef(true);
   const viewport = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -688,6 +685,7 @@ export function Chat({
                 </Choice>
                 <ChevronDown size={11} />
               </div>
+              <ContextMeter {...context} limit={limit} open={openContext} />
               {active ? (
                 <button
                   className="send-button stop"
@@ -791,15 +789,6 @@ export function Chat({
               </button>
             )}
           </div>
-          <button
-            className="composer-context"
-            aria-label="Open context details"
-            aria-controls="session-context"
-            onClick={openContext}
-          >
-            <PanelRightOpen size={13} />
-            {contextLabel}
-          </button>
         </div>
       </div>
       {!native && !remote && (

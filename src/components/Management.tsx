@@ -409,7 +409,9 @@ export function MCP({ data, refresh, notify }: Shared) {
     [tools, setTools] = useState<ToolSchema[]>([]),
     [busy, setBusy] = useState(""),
     [env, setEnv] = useState("{}");
-  const [ucStatus, setUcStatus] = useState("Sign in to use forum tools");
+  const [ucStatus, setUcStatus] = useState(
+    "Connect the Chrome profile you use for the forum.",
+  );
   useEffect(() => {
     if (!native) return;
     void refresh();
@@ -430,10 +432,15 @@ export function MCP({ data, refresh, notify }: Shared) {
       setBusy("");
     }
   };
-  const ucAction = async (op: "ucLogin" | "ucStatus") => {
+  const ucAction = async (
+    op: "ucLogin" | "ucStatus",
+    browser: "chrome" | "separate" = "chrome",
+  ) => {
     setBusy("uc-forum");
     try {
-      const result = await api<{ content: { text?: string }[] }>(`mcp.${op}`);
+      const result = await api<{ content: { text?: string }[] }>(`mcp.${op}`, {
+        browser,
+      });
       setUcStatus(
         result.content
           .map((c) => c.text || "")
@@ -563,7 +570,7 @@ export function MCP({ data, refresh, notify }: Shared) {
                   {c.id === "uc-forum" && (
                     <p>
                       {busy === c.id
-                        ? "Waiting for your browser sign-in…"
+                        ? "Checking your forum session…"
                         : ucStatus}
                     </p>
                   )}
@@ -575,7 +582,7 @@ export function MCP({ data, refresh, notify }: Shared) {
                       disabled={!!busy}
                       onClick={() => void ucAction("ucLogin")}
                     >
-                      Sign in
+                      Connect Chrome
                     </button>
                     <button
                       className="button"
@@ -583,6 +590,13 @@ export function MCP({ data, refresh, notify }: Shared) {
                       onClick={() => void ucAction("ucStatus")}
                     >
                       Check session
+                    </button>
+                    <button
+                      className="button subtle"
+                      disabled={!!busy}
+                      onClick={() => void ucAction("ucLogin", "separate")}
+                    >
+                      Use separate sign-in
                     </button>
                   </>
                 )}

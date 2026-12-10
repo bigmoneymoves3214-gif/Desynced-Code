@@ -1,0 +1,126 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { chromium } from 'playwright';
+import { isForumRead } from '../src/net/regular-chrome.js';
+import { UcClient } from '../src/site/client.js';
+import { loadConfig } from '../src/config.js';
+
+test('the regular profile is limited to forum reading URLs', () => {
+  assert(
+    isForumRead(
+      'https://www.unknowncheats.me/forum/forumdisplay.php?f=12&page=2',
+    ),
+  );
+  assert(
+    isForumRead('https://www.unknowncheats.me/forum/technical/123-title.html'),
+  );
+  for (const url of [
+    'https://example.org/forum/',
+    'https://www.unknowncheats.me/forum/private.php',
+    'https://www.unknowncheats.me/forum/login.php?do=logout',
+    'https://fake@www.unknowncheats.me/forum/',
+    'https://www.unknowncheats.me:8000/forum/',
+    'https://www.unknowncheats.me/forum/search.php?do=delete',
+  ])
+    assert(!isForumRead(url));
+});
+
+test(
+  'reuses an authenticated tab context, reads a forum page, detects logout and leaves other tabs alone',
+  { skip: !process.env.DESYNCED_TEST_CHROME },
+  async (t) => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'desynced-chrome-test-'));
+    const profile = path.join(dir, 'test-profile');
+    const context = await chromium.launchPersistentContext(profile, {
+      channel: 'chrome',
+      headless: true,
+      args: ['--remote-debugging-port=0'],
+    });
+    const [port, wsPath] = (
+      await readFile(path.join(profile, 'DevToolsActivePort'), 'utf8')
+    )
+      .trim()
+      .split(/\r?\n/);
+    const attach = chromium.connectOverCDP.bind(chromium);
+    const other = await context.newPage();
+    let state = 'member';
+    await context.route('**/*', (route) => {
+      const url = new URL(route.request().url());
+      if (url.hostname !== 'www.unknowncheats.me') return route.abort();
+      if (url.pathname === '/forum/search.php') {
+        if (route.request().method() === 'POST') {
+          const data = new URLSearchParams(route.request().postData() || '');
+          assert.equal(data.get('query'), 'workspace setup');
+          assert.equal(data.get('securitytoken'), 'fixture-form-value');
+          return route.fulfill({
+            contentType: 'text/html',
+            body: '<div id="threadslist"><table><tr><td><a href="showthread.php?t=888">Workspace setup</a></td></tr></table></div>',
+          });
+        }
+        return route.fulfill({
+          contentType: 'text/html',
+          body: '<form action="/forum/search.php"><input name="securitytoken" value="fixture-form-value"></form>',
+        });
+      }
+      const body =
+        state === 'member'
+          ? '<nav><a href="/forum/login.php?do=logout">Log out</a></nav><h1>Fixture forum</h1>'
+          : state === 'guest'
+            ? '<input name="vb_login_username">'
+            : '<h1>Temporarily unavailable</h1>';
+      return route.fulfill({ contentType: 'text/html', body });
+    });
+    t.mock.method(
+      chromium,
+      'connectOverCDP',
+      async (channel: string, options: { noDefaults: boolean }) => {
+        assert.equal(channel, 'chrome');
+        assert.equal(options.noDefaults, true);
+        return attach('ws://127.0.0.1:' + port + wsPath, options);
+      },
+    );
+    const client = new UcClient(
+      loadConfig({
+        UC_MCP_DATA_DIR: dir,
+        UC_REQUEST_DELAY_MS: '0',
+        UC_BROWSER: 'off',
+      }),
+    );
+    t.after(async () => {
+      await client.close();
+      await context.close();
+      await rm(dir, { recursive: true, force: true });
+    });
+    await client.init();
+    const result = await client.interactiveLogin(500, 'chrome');
+    assert(result.loggedIn);
+    assert.equal(
+      await readFile(path.join(dir, 'browser-choice'), 'utf8'),
+      'chrome',
+    );
+    assert.equal(client.cookies.size, 0);
+    assert.equal((await client.authState(true)).source, 'chrome');
+    assert.match(
+      (await client.getPage('https://www.unknowncheats.me/forum/index.php'))
+        .html,
+      /Fixture forum/,
+    );
+    const search = await client.search({ query: 'workspace setup' });
+    assert.equal(search.source, 'forum-search');
+    assert.equal(search.hits[0]?.title, 'Workspace setup');
+    assert.equal(other.url(), 'about:blank');
+    state = 'guest';
+    assert.deepEqual(await client.authState(true), {
+      loggedIn: false,
+      source: 'guest',
+    });
+    state = 'unknown';
+    assert.deepEqual(await client.authState(true), {
+      loggedIn: false,
+      source: 'unverified',
+    });
+  },
+);

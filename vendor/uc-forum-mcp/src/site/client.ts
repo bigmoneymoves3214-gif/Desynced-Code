@@ -1,3 +1,4 @@
+import { RegularChrome } from '../net/regular-chrome.js';
 import {detectLogin} from '../net/login.js';
 import { createHash } from 'node:crypto';
 import { access, mkdir, open, readFile, writeFile } from 'node:fs/promises';
@@ -51,7 +52,7 @@ export interface PageResult {
 export interface AuthState {
   loggedIn: boolean;
   username?: string;
-  source: 'page' | 'cookie' | 'guest' | 'unverified';
+  source: 'chrome' | 'page' | 'cookie' | 'guest' | 'unverified';
 }
 
 export type SearchSort = 'relevance' | 'newest' | 'replies' | 'views';
@@ -177,6 +178,30 @@ export class UcClient {
   private browser: BrowserSession | null = null;
   private browserPromise: Promise<BrowserSession> | null = null;
   private preferBrowser = false;
+  private useChrome = false;
+  private chrome?: RegularChrome;
+  private openingChrome?: Promise<RegularChrome>;
+  private async regularChrome(): Promise<RegularChrome> {
+    if (this.chrome?.connected) return this.chrome;
+    if (!this.openingChrome) {
+      this.openingChrome = (async () => {
+        await this.chrome?.close();
+        this.chrome = await RegularChrome.connect(this.cfg.navTimeoutMs);
+        return this.chrome;
+      })().finally(() => { this.openingChrome = undefined; });
+    }
+    return this.openingChrome;
+  }
+
+  private async rememberBrowser(browser: 'chrome' | 'separate') {
+    await mkdir(this.cfg.dataDir, { recursive: true, mode: 0o700 });
+    await writeFile(path.join(this.cfg.dataDir, 'browser-choice'), browser, { mode: 0o600 });
+    this.useChrome = browser === 'chrome';
+    this.authCache = undefined;
+    this.searchSessions.clear();
+    this.cache.clear();
+  }
+
   private readonly cache = new Map<string, { html: string; finalUrl: string; at: number }>();
   private readonly searchSessions = new Map<string, { searchId: string; at: number }>();
   private readonly vtCache = new Map<string, VirusTotalResult>();
@@ -199,6 +224,8 @@ export class UcClient {
       this.cookies.addFromHeader(this.cfg.cookieHeader);
       log.debug('session cookies loaded from UC_COOKIE');
     }
+    this.useChrome = await readFile(path.join(this.cfg.dataDir, 'browser-choice'), 'utf8')
+      .then(value => value === 'chrome', () => false);
     await this.index.load();
     await mkdir(this.cfg.downloadDir, { recursive: true, mode: 0o700 });
   }
@@ -211,19 +238,34 @@ export class UcClient {
   }
 
   /**
-   * Opens a visible browser window on the login page and waits for the user to
-   * sign in. Only the resulting cookies are kept; the password is never seen.
+   * Reuse an active forum session or leave the forum open for the user to sign in.
    */
-  async interactiveLogin(timeoutMs = this.cfg.loginTimeoutMs): Promise<{
-    loggedIn: boolean;
-    username?: string;
-    cookieCount: number;
-    cookieFile: string;
+  async interactiveLogin(
+    timeoutMs = this.cfg.loginTimeoutMs,
+    browser: 'chrome' | 'separate' = this.useChrome ? 'chrome' : 'separate',
+  ): Promise<{
+    loggedIn: boolean; username?: string; cookieCount: number; cookieFile: string; browser: 'chrome' | 'separate';
   }> {
+    const info = { cookieCount: this.cookies.size, cookieFile: this.cfg.cookieFile, browser };
+    if (browser === 'chrome') {
+      const regular = await this.regularChrome();
+      const member = await regular.check(timeoutMs) === 'member';
+      if (member) {
+        await this.rememberBrowser('chrome');
+        await this.closeBrowser();
+        this.authCache = { loggedIn: true, source: 'chrome' };
+        this.authCacheAt = Date.now();
+      }
+      return { ...info, loggedIn: member };
+    }
+    if (this.useChrome) await this.rememberBrowser('separate');
+    await this.chrome?.close();
+    this.chrome = undefined;
+    if ((await this.authState(true)).loggedIn) return { ...info, loggedIn: true };
     await this.closeBrowser();
     const session = await BrowserSession.open(this.cfg, this.cookies, { headless: false });
     try {
-      await session.currentPage.goto(`${FORUM_BASE}login.php?do=login`, {
+      await session.currentPage.goto(`${FORUM_BASE}index.php`, {
         waitUntil: 'domcontentloaded',
         timeout: this.cfg.navTimeoutMs,
       }).catch(() => undefined);
@@ -235,6 +277,7 @@ export class UcClient {
       await this.cookies.persist(this.cfg.cookieFile);
       this.authCache = undefined;
       return {
+        browser,
         loggedIn: result.loggedIn,
         username: result.username,
         cookieCount: this.cookies.size,
@@ -246,6 +289,7 @@ export class UcClient {
   }
 
   async close(): Promise<void> {
+    await this.chrome?.close();
     if (this.browser) await this.browser.close();
     this.browser = null;
     this.browserPromise = null;
@@ -254,6 +298,15 @@ export class UcClient {
   }
 
   async authState(force = false): Promise<AuthState> {
+    if (this.useChrome) {
+      if (!force && this.chrome?.connected && this.authCache && Date.now() - this.authCacheAt < 60_000) {
+        return this.authCache;
+      }
+      const state = await (await this.regularChrome()).check();
+      this.authCache = { loggedIn: state === 'member', source: state === 'member' ? 'chrome' : state };
+      this.authCacheAt = Date.now();
+      return this.authCache;
+    }
     if (!this.cookies.hasSession()) {
       return { loggedIn: false, source: 'guest' };
     }
@@ -301,6 +354,10 @@ export class UcClient {
     options: { cache?: boolean; challengeWaitMs?: number } = {},
   ): Promise<PageResult> {
     const url = assertUcUrl(input).toString();
+    if (this.useChrome) {
+      const chrome = await this.regularChrome();
+      return this.limiter.run(() => chrome.readPage(url));
+    }
     const cacheEnabled = options.cache !== false && this.cfg.cacheTtlMs > 0;
     if (cacheEnabled) {
       const hit = this.cache.get(url);
@@ -501,7 +558,7 @@ export class UcClient {
     const limit = Math.min(50, Math.max(1, params.limit ?? 20));
     const forumSlug = params.forum ? forumSlugFromInput(params.forum) : undefined;
 
-    if (this.cookies.hasSession()) {
+    if (this.useChrome || this.cookies.hasSession()) {
       try {
         const result = await this.searchForum(params, query, author, page);
         return result;
@@ -560,11 +617,6 @@ export class UcClient {
       return this.toSearchResult(result.html, page);
     }
 
-    const searchPage = await this.getPage(`${FORUM_BASE}search.php`, { cache: false });
-    const token = extractSecurityToken(searchPage.html);
-    if (!token || token === 'guest') {
-      throw new LoginRequiredError('Forum search requires a logged-in session.');
-    }
     const form: Record<string, string> = {
       do: 'process',
       query,
@@ -576,28 +628,37 @@ export class UcClient {
       childforums: '1',
       saveprefs: '0',
       quicksearch: '0',
-      securitytoken: token,
     };
     let html: string;
-    if (this.cfg.browserMode === 'always' || this.preferBrowser) {
-      const browser = await this.getBrowser();
-      html = (await browser.submitForm(`${FORUM_BASE}search.php?do=process`, form)).html;
+    if (this.useChrome) {
+      const chrome = await this.regularChrome();
+      html = (await this.limiter.run(() => chrome.search(form))).html;
     } else {
-      try {
-        html = (await this.http.postFormText(`${FORUM_BASE}search.php?do=process`, form, {
-          referer: searchPage.url,
-        })).text;
-      } catch (error) {
-        if (this.cfg.browserMode === 'off') throw error;
-        log.debug('search POST fell back to the browser', {
-          reason: error instanceof Error ? error.message : String(error),
-        });
+      const searchPage = await this.getPage(`${FORUM_BASE}search.php`, { cache: false });
+      const token = extractSecurityToken(searchPage.html);
+      if (!token || token === 'guest') {
+        throw new LoginRequiredError('Forum search requires a logged-in session.');
+      }
+      form.securitytoken = token;
+      if (this.cfg.browserMode === 'always' || this.preferBrowser) {
         const browser = await this.getBrowser();
-        this.preferBrowser = true;
         html = (await browser.submitForm(`${FORUM_BASE}search.php?do=process`, form)).html;
+      } else {
+        try {
+          html = (await this.http.postFormText(`${FORUM_BASE}search.php?do=process`, form, {
+            referer: searchPage.url,
+          })).text;
+        } catch (error) {
+          if (this.cfg.browserMode === 'off') throw error;
+          log.debug('search POST fell back to the browser', {
+            reason: error instanceof Error ? error.message : String(error),
+          });
+          const browser = await this.getBrowser();
+          this.preferBrowser = true;
+          html = (await browser.submitForm(`${FORUM_BASE}search.php?do=process`, form)).html;
+        }
       }
     }
-
     if (looksLikeLoginWall(html)) {
       throw new LoginRequiredError('Forum search requires a logged-in session.');
     }
@@ -645,6 +706,7 @@ export class UcClient {
     reference: string,
     options: { filename?: string; maxBytes?: number } = {},
   ): Promise<DownloadResult> {
+    if (this.useChrome) throw new UcError('Open forum attachments in Chrome to download them.');
     const target = await this.resolveDownloadTarget(reference);
     const filename = sanitizeFilename(options.filename ?? target.filename ?? 'download.bin');
     const destination = await this.uniqueDestination(filename);

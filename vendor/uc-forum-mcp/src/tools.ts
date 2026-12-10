@@ -355,15 +355,16 @@ export function registerTools(server: McpServer, client: UcClient, cfg: Config):
     {
       title: 'Log in to UnknownCheats',
       description:
-        'Opens a visible browser window on the UnknownCheats login page and waits for you to sign in. Cookies are stored locally (0600) and reused afterwards. The server never sees your password and never tries to bypass Cloudflare.',
+        'Checks the selected browser for an active forum session and waits for sign-in only when needed.',
       inputSchema: {
+        browser: z.enum(['chrome', 'separate']).optional().describe('Use regular Chrome with its connection approval, or the dedicated forum profile. Defaults to the saved preference.'),
         timeout_seconds: z.number().int().min(30).max(1800).optional().describe('How long to wait for the login (default 300).'),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
     async (args) => {
       try {
-        const result = await client.interactiveLogin((args.timeout_seconds ?? 300) * 1000);
+        const result = await client.interactiveLogin((args.timeout_seconds ?? 300) * 1000, args.browser);
         if (!result.loggedIn) {
           return {
             isError: true,
@@ -375,6 +376,7 @@ export function registerTools(server: McpServer, client: UcClient, cfg: Config):
             ],
           };
         }
+        if (result.browser === 'chrome') return ok('Connected to your Chrome forum session.');
         return ok(
           [
             `Logged in${result.username ? ` as ${result.username}` : ''}.`,
@@ -394,14 +396,14 @@ export function registerTools(server: McpServer, client: UcClient, cfg: Config):
       title: 'UnknownCheats MCP status',
       description:
         'Reports whether a session is active, browser settings, cookie count, local index size, download directory and whether VirusTotal lookups are configured.',
-      inputSchema: {},
+      inputSchema: { refresh: z.boolean().optional() },
       annotations: READ_ONLY,
     },
-    async () => {
+    async (args) => {
       try {
-        const state = await client.authState();
+        const state = await client.authState(args.refresh === true);
         const lines = [
-          `Session: ${state.loggedIn ? `logged in${state.username ? ` as ${state.username}` : ''}` : (state.source === 'unverified' ? 'unverified (sign in to verify)' : 'guest (sign in required)')}`,
+          `Session: ${state.loggedIn ? `logged in${state.username ? ` as ${state.username}` : ''}` : (state.source === 'unverified' ? 'could not verify the forum session' : 'guest (sign in required)')}`,
           `Auth source: ${state.source}`,
           `Cookies: ${client.cookies.size} (session cookie: ${client.cookies.hasSession() ? 'yes' : 'no'})`,
           `Browser: mode=${cfg.browserMode}, headless=${cfg.headless}, profile=${cfg.profileDir}`,

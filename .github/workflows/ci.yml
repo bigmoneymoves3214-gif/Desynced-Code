@@ -31,6 +31,8 @@ jobs:
       - run: npm run prepare:mcp
       - run: npm run typecheck --workspace uc-forum-mcp
       - run: npm run test:uc
+        env:
+          DESYNCED_TEST_CHROME: ${{ runner.os == 'Windows' && '1' || '' }}
       - run: npm run build
       - run: npm test
       - name: Parse Windows bridges with Windows PowerShell 5.1

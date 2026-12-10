@@ -38,7 +38,11 @@ Check it starts:
 node dist/index.js status
 ```
 
-## Sign in once
+## Sign in with Desynced
+
+Open **MCP servers → UnknownCheats → Connect Chrome**. In Chrome 144 or later, enable the connection at `chrome://inspect/#remote-debugging` and approve Desynced when Chrome asks. Desynced opens one forum tab in that Chrome profile. If the forum already shows you as signed in, you can search and read immediately. Otherwise, finish signing in on the forum. **Check session** checks the current account state. Chrome keeps its cookies, and you download attachments in Chrome.
+
+## Separate sign-in or standalone CLI
 
 UnknownCheats sits behind Cloudflare and hides search/attachments from guests. Sign in with your own account:
 
