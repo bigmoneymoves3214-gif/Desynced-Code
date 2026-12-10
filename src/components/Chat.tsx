@@ -11,6 +11,7 @@ import { EditPreview } from "./EditPreview";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowUp,
+  Shrink,
   Paperclip,
   Square,
   FolderOpen,
@@ -80,6 +81,7 @@ export function Chat({
   newChat,
   queueAction,
   historyChanged,
+  compact,
   onAttachmentsChange,
   openContext,
 }: {
@@ -114,10 +116,17 @@ export function Chat({
   manageMcp?: () => void;
   newChat?: () => void;
   queueAction?: (item: string, action: "steer" | "remove") => Promise<void>;
+  compact?: () => Promise<{
+    compacted: boolean;
+    reason?: string;
+    beforeTokens?: number;
+    afterTokens?: number;
+  }>;
   historyChanged?: (branch?: Session) => Promise<void>;
   onAttachmentsChange?: (count: number) => void;
 }) {
   const [panel, setPanel] = useState("");
+  const [compactBusy, setCompactBusy] = useState(false);
   const [queueBusy, setQueueBusy] = useState("");
   useEffect(() => setPanel(""), [session?.id]);
   const [suggestionIndex, setSuggestionIndex] = useState(0);
@@ -150,7 +159,13 @@ export function Chat({
   const lastOperation = active
     ? events
         .filter((e) =>
-          ["toolStart", "toolEnd", "iteration", "status"].includes(e.kind),
+          [
+            "toolStart",
+            "toolEnd",
+            "iteration",
+            "status",
+            "compaction",
+          ].includes(e.kind),
         )
         .at(-1)
     : undefined;
@@ -167,6 +182,7 @@ export function Chat({
     messages,
     draft.length +
       attachments.reduce((total, file) => total + file.text.length, 0),
+    controls?.compaction,
   );
   const limit = provider?.config.capabilities.contextWindow;
   const followTail = useRef(true);
@@ -227,7 +243,32 @@ export function Chat({
       setAttaching((count) => Math.max(0, count - 1));
     }
   };
-  function runChatCommand(name: string) {
+  async function compactContext() {
+    if (!compact || !session || active || compactBusy) {
+      notify("Wait for the current run to finish before compacting.", true);
+      return false;
+    }
+    setCompactBusy(true);
+    try {
+      const result = await compact();
+      notify(
+        result.compacted
+          ? `Context compacted: approximately ${Math.round((result.beforeTokens || 0) / 1000)}k → ${Math.round((result.afterTokens || 0) / 1000)}k tokens. Chat history is preserved.`
+          : result.reason || "No compaction needed.",
+      );
+      return true;
+    } catch (error) {
+      notify(String(error), true);
+      return false;
+    } finally {
+      setCompactBusy(false);
+    }
+  }
+  async function runChatCommand(name: string) {
+    if (name === "compact") {
+      if (await compactContext()) setDraft("");
+      return;
+    }
     if (name === "new") {
       newChat?.();
       setPanel("");
@@ -241,7 +282,7 @@ export function Chat({
     if (name === "goal") {
       setDraft("/goal ");
       setPanel("goal");
-    } else runChatCommand(name);
+    } else void runChatCommand(name);
     input.current?.focus();
   }
   const submit = async () => {
@@ -258,7 +299,9 @@ export function Chat({
     try {
       const cmd = draft
         .trim()
-        .match(/^\/(goal|mcp|status|agents|new|help)(?:\s+([\s\S]*))?$/);
+        .match(
+          /^\/(goal|mcp|status|agents|new|help|compact)(?:\s+([\s\S]*))?$/,
+        );
       if (cmd && !attachments.length) {
         const [, name, arg = ""] = cmd;
         if (name === "goal" && arg) {
@@ -270,7 +313,7 @@ export function Chat({
             setPanel("goal");
           }
         } else {
-          runChatCommand(name);
+          await runChatCommand(name);
         }
         return;
       }
@@ -397,7 +440,14 @@ export function Chat({
                           message={m.id}
                           active={active}
                           notify={notify}
-                          onChange={historyChanged}
+                          onChange={async (branch, restoredDraft) => {
+                            await historyChanged(branch);
+                            if (restoredDraft !== undefined) {
+                              setDraft(restoredDraft);
+                              setAttachments([]);
+                              input.current?.focus();
+                            }
+                          }}
                         />
                       )}
                     </header>
@@ -550,7 +600,11 @@ export function Chat({
                 <span>
                   {session?.status === "approval"
                     ? "Waiting for your approval"
-                    : "Working on your request"}
+                    : session?.status === "compacting" ||
+                        (lastOperation?.kind === "compaction" &&
+                          lastOperation.data.phase === "started")
+                      ? "Compacting context…"
+                      : "Working on your request"}
                 </span>
               </div>
             )}
@@ -931,6 +985,21 @@ export function Chat({
                 </Choice>
                 <ChevronDown size={11} />
               </div>
+              {compact && session && (
+                <button
+                  className="icon-button"
+                  aria-label="Compact context"
+                  title="Compact context · automatic at approximately 75%"
+                  disabled={active || compactBusy || !hasMessages}
+                  onClick={() => void compactContext()}
+                >
+                  {compactBusy || session.status === "compacting" ? (
+                    <LoaderCircle size={15} className="spin" />
+                  ) : (
+                    <Shrink size={15} />
+                  )}
+                </button>
+              )}
               <ContextMeter {...context} limit={limit} open={openContext} />
               {active && !draft.trim() ? (
                 <button

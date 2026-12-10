@@ -124,7 +124,9 @@ export function newProvider(kind: string): ProviderConfig {
   };
 }
 export function isRunning(status?: string) {
-  return status === "running" || status === "approval";
+  return (
+    status === "running" || status === "approval" || status === "compacting"
+  );
 }
 export function relativeTime(time: number) {
   const mins = Math.max(0, Math.floor((Date.now() / 1000 - time) / 60));

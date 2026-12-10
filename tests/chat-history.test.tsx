@@ -48,7 +48,7 @@ it("requires a second explicit confirmation with the affected paths before chang
       paths: ["src/model.rs"],
       messages: 3,
     })
-    .mockResolvedValueOnce(true);
+    .mockResolvedValueOnce({ draft: "Original request" });
   fireEvent.click(
     screen.getByRole("button", { name: "Revert to this message" }),
   );
@@ -57,7 +57,9 @@ it("requires a second explicit confirmation with the affected paths before chang
   fireEvent.click(
     screen.getByRole("button", { name: "Revert chat and files" }),
   );
-  await waitFor(() => expect(onChange).toHaveBeenCalled());
+  await waitFor(() =>
+    expect(onChange).toHaveBeenCalledWith(undefined, "Original request"),
+  );
   expect(api).toHaveBeenLastCalledWith("chat.history", {
     id: "s",
     mode: "revert",

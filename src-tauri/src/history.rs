@@ -89,7 +89,7 @@ impl Store {
                 params![s.id, anchor.unwrap_or(0)],
             )?;
             tx.execute(
-                "DELETE FROM records WHERE id=?1 AND kind IN ('goal','chatQueue','plan')",
+                "DELETE FROM records WHERE id=?1 AND kind IN ('goal','chatQueue','plan','compaction')",
                 [&s.id],
             )?;
             tx.execute(
@@ -168,7 +168,7 @@ pub fn action(
     if anchor.is_none() && !plan.is_empty() {
         warning = Some("This older message has no recorded file checkpoint.".into())
     }
-    let tail = &messages[index + 1..];
+    let tail = &messages[index..];
     let token = format!(
         "{:x}",
         Sha256::digest(
@@ -238,8 +238,13 @@ pub fn action(
             }
         }
     }
-    store.truncate_history(&session, tail, anchor, if files { &changes } else { &[] })?;
-    Ok(json!(true))
+    store.truncate_history(
+        &session,
+        tail,
+        anchor.map(|id| id - 1),
+        if files { &changes } else { &[] },
+    )?;
+    Ok(json!({"draft":messages[index].content}))
 }
 
 #[cfg(test)]
@@ -300,7 +305,11 @@ mod tests {
         let fork = store.messages(branch["id"].as_str().unwrap()).unwrap();
         assert_eq!(fork.len(), 1);
         assert_ne!(fork[0].id, m.id);
+        store
+            .put("compaction", "s", &json!({"summary":"old checkpoint"}))
+            .unwrap();
         let preview = action(&engine, "s", &m.id, "preview", "", false).unwrap();
+        assert_eq!(preview["messages"], 2);
         assert_eq!(preview["paths"], json!(["one", "two"]));
         let token = preview["token"].as_str().unwrap();
         std::fs::write(dir.path().join("two"), "my edits").unwrap();
@@ -312,9 +321,14 @@ mod tests {
         assert_eq!(store.messages("s").unwrap().len(), 2);
         std::fs::write(dir.path().join("two"), "last").unwrap();
         assert!(action(&engine, "s", &m.id, "revert", "stale", true).is_err());
-        action(&engine, "s", &m.id, "revert", token, true).unwrap();
+        let reverted = action(&engine, "s", &m.id, "revert", token, true).unwrap();
+        assert_eq!(reverted["draft"], "keep");
         assert!(!dir.path().join("one").exists() && !dir.path().join("two").exists());
-        assert_eq!(store.messages("s").unwrap().len(), 1);
+        assert!(store.messages("s").unwrap().is_empty());
+        assert!(store
+            .optional::<Value>("compaction", "s")
+            .unwrap()
+            .is_none());
         assert_eq!(
             store
                 .messages(branch["id"].as_str().unwrap())

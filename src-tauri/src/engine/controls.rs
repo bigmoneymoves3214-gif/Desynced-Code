@@ -39,7 +39,7 @@ impl Engine {
         let _: Session = self.store.get("session", session)?;
         Ok(json!({"queue": self.queue(session)?.iter().map(|q| json!({
             "id":q.id,"text":q.prompt.chars().take(240).collect::<String>(), "steering":q.steer
-        })).collect::<Vec<_>>(), "goal":self.store.optional::<Value>("goal",session)?}))
+        })).collect::<Vec<_>>(), "goal":self.store.optional::<Value>("goal",session)?, "compaction":self.store.optional::<Value>("compaction",session)?.map(|c| json!({"lastMessageId":c["lastMessageId"],"beforeTokens":c["beforeTokens"],"afterTokens":c["afterTokens"],"createdAt":c["createdAt"]}))}))
     }
     pub(super) fn changed(&self, session: &str, sink: &EventSink) {
         if let Ok(v) = self.chat_controls(session) {
@@ -112,7 +112,7 @@ impl Engine {
         }
         self.chat_controls(sid)
     }
-    fn next_locked(self: &Arc<Self>, sid: &str, sink: EventSink) -> Result<()> {
+    pub(super) fn next_locked(self: &Arc<Self>, sid: &str, sink: EventSink) -> Result<()> {
         let mut queue = self.queue(sid)?;
         if !queue.is_empty() {
             let entry = queue.remove(0);

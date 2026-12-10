@@ -1065,6 +1065,22 @@ export default function App() {
                     controls={controls[sessionId]}
                     manageMcp={() => setPage("mcp")}
                     newChat={newSession}
+                    compact={async () => {
+                      const sid = sessionId;
+                      const result = await api<{
+                        compacted: boolean;
+                        reason?: string;
+                        beforeTokens?: number;
+                        afterTokens?: number;
+                        controls: ChatControls;
+                      }>("chat.compact", { id: sid });
+                      setControls((old) => ({
+                        ...old,
+                        [sid]: result.controls,
+                      }));
+                      await refresh();
+                      return result;
+                    }}
                     historyChanged={async (branch) => {
                       await refresh();
                       if (branch) selectSession(branch);

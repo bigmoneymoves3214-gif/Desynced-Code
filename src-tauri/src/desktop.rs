@@ -59,6 +59,7 @@ async fn dispatch(
 if let Some(value)=payload.get("enabledSkills"){let selected:Vec<String>=decode(value.clone())?;crate::skills::validate(&selected)?;s.enabled_skills=selected;}
 if payload.get("providerId").is_some() || payload.get("model").is_some(){s.reasoning_effort=None;}
 if let Some(pid)=payload["providerId"].as_str(){let p:ProviderConfig=store.get("provider",pid)?;s.provider_id=p.id;s.model=payload["model"].as_str().unwrap_or(&p.model).into();}else if let Some(model)=payload["model"].as_str(){s.model=model.into();}store.put("session",id,&s)?;Ok(json!(s))},
+ "chat.compact"=>engine.compact(string(&payload,"id")?,state.phone.sink()).await,
  "chat.effort"=>Ok(json!(engine.set_effort(string(&payload,"id")?,&payload["reasoningEffort"])?)),
  "session.delete"=>{let id=string(&payload,"id")?;idle(engine,id)?;if store.list::<Change>("change")?.iter().any(|c|c.session_id==id&&c.status=="pending"){return Err("Review pending file changes before deleting this session".into())}for m in store.messages(id)?{store.delete("message",&m.id)?;store.delete("providerContinuation",&m.id)?;}store.delete("session",id)?;Ok(json!(true))},
  "session.messages"=>Ok(json!(store.messages(string(&payload,"id")?)?)),

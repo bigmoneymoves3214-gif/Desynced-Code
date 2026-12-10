@@ -1,6 +1,7 @@
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { ContextMeter } from "../src/components/ContextMeter";
+import type { Message } from "../src/lib/types";
+import { ContextMeter, contextUsage } from "../src/components/ContextMeter";
 afterEach(cleanup);
 it("rounds the tooltip independently of the pie fill and opens context details", () => {
   const open = vi.fn();
@@ -35,4 +36,12 @@ it("labels estimated counts and an unknown model limit", () => {
   expect(screen.getByRole("tooltip")).toHaveTextContent(
     "Context window unknown",
   );
+});
+
+it("uses the compacted estimate until a later model response supplies actual usage", () => {
+  const messages = [{id:"m",content:"Old response",toolCalls:[],usage:{inputTokens:20000,outputTokens:200}}] as unknown as Message[];
+  const checkpoint = {lastMessageId:"m",beforeTokens:20200,afterTokens:1200,createdAt:1};
+  expect(contextUsage(messages,0,checkpoint)).toEqual({used:1200,estimated:true});
+  messages.push({id:"next",content:"New response",toolCalls:[],usage:{inputTokens:1500,outputTokens:100}} as unknown as Message);
+  expect(contextUsage(messages,0,checkpoint)).toEqual({used:1600,estimated:false});
 });

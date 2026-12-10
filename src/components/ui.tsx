@@ -14,12 +14,14 @@ export function Modal({
   children,
   close,
   wide = false,
+  className = "",
 }: {
   title: string;
   subtitle?: string;
   children: ReactNode;
   close: () => void;
   wide?: boolean;
+  className?: string;
 }) {
   const latestClose = useRef(close);
   latestClose.current = close;
@@ -75,7 +77,7 @@ export function Modal({
     >
       <section
         ref={dialog}
-        className={`modal ${wide ? "wide" : ""}`}
+        className={`modal ${wide ? "wide" : ""} ${className}`}
         role="dialog"
         aria-modal="true"
         aria-label={title}

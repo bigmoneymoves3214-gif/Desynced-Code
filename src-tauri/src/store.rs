@@ -28,7 +28,7 @@ impl Store {
         // A running process cannot survive an application restart. Keep history, clear stale states.
         let store = Self { db: Mutex::new(db) };
         for mut session in store.list::<Session>("session")? {
-            if matches!(session.status.as_str(), "running" | "approval") {
+            if matches!(session.status.as_str(), "running" | "approval" | "compacting") {
                 if let Some(mut goal) = store.optional::<serde_json::Value>("goal", &session.id)? {
                     if goal["status"] == "active" {
                         goal["status"] = "paused".into();

@@ -114,7 +114,7 @@ impl Dispatch {
                 } else if event.kind == "deltaReset"
                     || event.kind == "message"
                     || event.kind == "status"
-                        && !matches!(event.data["status"].as_str(), Some("running" | "approval"))
+                        && !matches!(event.data["status"].as_str(), Some("running" | "approval" | "compacting"))
                 {
                     activity.previews.remove(&event.session_id);
                 }
@@ -266,6 +266,7 @@ impl Dispatch {
             .route("/api/chats/{id}/effort", post(set_effort))
             .route("/api/chats/{id}/goal", post(goal_action))
             .route("/api/chats/{id}/history", post(history_action))
+            .route("/api/chats/{id}/compact", post(compact_action))
             .route("/api/chats/{id}/link", post(link_preview))
             .route("/api/approvals", post(approve))
             .route("/api/changes/{id}", get(change))
@@ -573,6 +574,9 @@ async fn link_preview(
             body["href"].as_str().ok_or("Missing link")?,
         )
     })())
+}
+async fn compact_action(State(d): State<Arc<Dispatch>>, Path(id): Path<String>) -> Response {
+    result(d.engine.compact(&id, d.sink()).await)
 }
 async fn history_action(
     State(d): State<Arc<Dispatch>>,

@@ -20,7 +20,7 @@ export function ChatHistory({
   id: string;
   message: string;
   active: boolean;
-  onChange: (branch?: Session) => Promise<void>;
+  onChange: (branch?: Session, draft?: string) => Promise<void>;
   notify: (s: string, error?: boolean) => void;
 }) {
   const [step, setStep] = useState<"" | "choose" | "confirm">("");
@@ -30,20 +30,26 @@ export function ChatHistory({
   async function act(mode: "branch" | "preview" | "revert") {
     setBusy(true);
     try {
-      const value = await api<Preview | Session>("chat.history", {
-        id,
-        message,
-        mode,
-        files,
-        token: preview?.token,
-      });
+      const value = await api<Preview | Session | { draft: string }>(
+        "chat.history",
+        {
+          id,
+          message,
+          mode,
+          files,
+          token: preview?.token,
+        },
+      );
       if (mode === "preview") {
         setPreview(value as Preview);
         setFiles(false);
         setStep("choose");
       } else {
         setStep("");
-        await onChange(mode === "branch" ? (value as Session) : undefined);
+        await onChange(
+          mode === "branch" ? (value as Session) : undefined,
+          mode === "revert" ? (value as { draft: string }).draft : undefined,
+        );
       }
     } catch (e) {
       notify(String(e), true);
@@ -78,6 +84,7 @@ export function ChatHistory({
       </span>
       {(step === "choose" || step === "confirm") && preview && (
         <Modal
+          className="history-modal"
           title={
             step === "confirm"
               ? "Revert chat and file changes?"
@@ -87,36 +94,38 @@ export function ChatHistory({
             if (!busy) setStep("");
           }}
         >
-          <p>
-            {step === "confirm"
-              ? "Are you sure you want to undo the tracked changes made after this message?"
-              : `Keep this message and remove ${preview.messages} later chat messages. Any queued prompts and chat goal will be cleared.`}
-          </p>
-          {step === "choose" && !!preview.paths.length && (
-            <label className="restore-option">
-              <input
-                type="checkbox"
-                checked={files}
-                disabled={!!preview.warning}
-                onChange={(e) => setFiles(e.target.checked)}
-              />{" "}
-              Also undo tracked workspace changes
-            </label>
-          )}
-          {files && (
+          <div className="history-modal-body">
             <p>
-              Only recorded workspace file edits can be restored. External
-              actions and untracked changes are outside this restore point.
+              {step === "confirm"
+                ? "Are you sure you want to remove this message and everything after it, and undo the tracked changes made since this point?"
+                : `Remove this message and everything after it (${preview.messages} messages). Its text will return to the message box for you to edit or resend. Queued prompts and the chat goal will be cleared.`}
             </p>
-          )}
-          {preview.warning && <p role="status">{preview.warning}</p>}
-          {files && (
-            <ul className="restore-files">
-              {preview.paths.map((path) => (
-                <li key={path}>{path}</li>
-              ))}
-            </ul>
-          )}
+            {step === "choose" && !!preview.paths.length && (
+              <label className="restore-option">
+                <input
+                  type="checkbox"
+                  checked={files}
+                  disabled={!!preview.warning}
+                  onChange={(e) => setFiles(e.target.checked)}
+                />{" "}
+                Also undo tracked workspace changes
+              </label>
+            )}
+            {files && (
+              <p>
+                Only recorded workspace file edits can be restored. External
+                actions and untracked changes are outside this restore point.
+              </p>
+            )}
+            {preview.warning && <p role="status">{preview.warning}</p>}
+            {files && (
+              <ul className="restore-files">
+                {preview.paths.map((path) => (
+                  <li key={path}>{path}</li>
+                ))}
+              </ul>
+            )}
+          </div>
           <div className="modal-actions">
             <button
               className="button"

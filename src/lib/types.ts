@@ -166,7 +166,14 @@ export interface Approval {
   sessionId: string;
 }
 
+export interface CompactionInfo {
+  lastMessageId: string;
+  beforeTokens: number;
+  afterTokens: number;
+  createdAt: number;
+}
 export interface ChatControls {
+  compaction?: CompactionInfo | null;
   queue: { id: string; text: string; steering: boolean }[];
   goal: { text: string; status: string; evidence?: string } | null;
 }

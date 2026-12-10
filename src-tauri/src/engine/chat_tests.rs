@@ -197,3 +197,112 @@ async fn provider_state_survives_a_branch_without_entering_chat_payloads() {
     .await
     .unwrap();
 }
+
+fn compaction_history(e: &Engine) -> Vec<Message> {
+    let mut history = Vec::new();
+    for i in 0..8 {
+        let m = Message::new(
+            "s",
+            if i % 2 == 0 { "user" } else { "assistant" },
+            format!(
+                "Task {i}: {}",
+                "verified source and file evidence ".repeat(220)
+            ),
+        );
+        e.store.put("message", &m.id, &m).unwrap();
+        history.push(m);
+    }
+    history
+}
+#[tokio::test]
+async fn manual_compaction_preserves_transcript_and_applies_checkpoint_to_next_run() {
+    let (_dir, e, mut rx) = setup();
+    let original = compaction_history(&e);
+    let engine = e.clone();
+    let task = tokio::spawn(async move { engine.compact("s", Arc::new(|_| {})).await });
+    let (input, tools, reply) = request(&mut rx).await;
+    assert!(tools.is_empty());
+    assert!(input[0].content.contains("continuation checkpoint"));
+    reply
+        .send(answer(
+            "Objective: fix src/model.rs. Tests passed. Next: inspect the remaining issue.",
+        ))
+        .unwrap();
+    let result = task.await.unwrap().unwrap();
+    assert_eq!(result["compacted"], true);
+    assert!(result["afterTokens"].as_u64().unwrap() < result["beforeTokens"].as_u64().unwrap());
+    assert_eq!(e.store.messages("s").unwrap().len(), original.len());
+    assert_eq!(
+        e.store.get::<Session>("session", "s").unwrap().status,
+        "idle"
+    );
+    e.start(
+        "s".into(),
+        "Continue with the remaining issue".into(),
+        Arc::new(|_| {}),
+    )
+    .unwrap();
+    let (context, _, reply) = request(&mut rx).await;
+    assert!(context
+        .iter()
+        .any(|m| m.content.contains("Objective: fix src/model.rs")));
+    assert!(context
+        .last()
+        .unwrap()
+        .content
+        .contains("Continue with the remaining issue"));
+    reply.send(answer("Done.")).unwrap();
+    idle(&e).await;
+}
+#[tokio::test]
+async fn cancelling_compaction_keeps_messages_and_goal_unchanged() {
+    let (_dir, e, mut rx) = setup();
+    let original = compaction_history(&e);
+    e.store
+        .put("goal", "s", &json!({"text":"finish","status":"active"}))
+        .unwrap();
+    let engine = e.clone();
+    let task = tokio::spawn(async move { engine.compact("s", Arc::new(|_| {})).await });
+    let (_, _, reply) = request(&mut rx).await;
+    e.cancel("s").unwrap();
+    assert!(task.await.unwrap().unwrap_err().contains("Cancelled"));
+    assert!(reply.is_closed());
+    assert!(e
+        .store
+        .optional::<Value>("compaction", "s")
+        .unwrap()
+        .is_none());
+    assert_eq!(e.store.messages("s").unwrap().len(), original.len());
+    assert_eq!(
+        e.store.get::<Value>("goal", "s").unwrap()["status"],
+        "active"
+    );
+    assert!(!e.is_active("s"));
+}
+#[tokio::test]
+async fn automatic_compaction_summarizes_before_requesting_the_next_answer() {
+    let (_dir, e, mut rx) = setup();
+    compaction_history(&e);
+    let mut config: ProviderConfig = e.store.get("provider", "test").unwrap();
+    config.capabilities.context_window = 24000;
+    config.capabilities.max_output = 1024;
+    e.store.put("provider", "test", &config).unwrap();
+    e.start("s".into(), "Continue".into(), Arc::new(|_| {}))
+        .unwrap();
+    let (input, tools, reply) = request(&mut rx).await;
+    assert!(tools.is_empty());
+    assert!(input[0].content.contains("checkpoint"));
+    reply
+        .send(answer(
+            "Earlier tasks and results retained; continue the current user request.",
+        ))
+        .unwrap();
+    let (context, tools, reply) = request(&mut rx).await;
+    assert!(!tools.is_empty());
+    assert!(context
+        .iter()
+        .any(|m| m.content.contains("Earlier tasks and results retained")));
+    reply.send(answer("Done.")).unwrap();
+    idle(&e).await;
+    assert_eq!(e.store.messages("s").unwrap().len(), 10);
+}

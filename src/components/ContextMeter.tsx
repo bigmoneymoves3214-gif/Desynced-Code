@@ -1,11 +1,35 @@
 import { useId } from "react";
-import type { Message } from "../lib/types";
+import type { CompactionInfo, Message } from "../lib/types";
 
 function compactTokens(n: number) {
   return n >= 1000 ? Math.round(n / 1000) + "k" : String(n);
 }
 
-export function contextUsage(messages: Message[], pendingChars: number) {
+export function contextUsage(
+  messages: Message[],
+  pendingChars: number,
+  compaction?: CompactionInfo | null,
+) {
+  const checkpoint = compaction
+    ? messages.findIndex((m) => m.id === compaction.lastMessageId)
+    : -1;
+  if (
+    compaction &&
+    checkpoint >= 0 &&
+    !messages.slice(checkpoint + 1).some((m) => m.usage.inputTokens > 0)
+  ) {
+    const extra = messages
+      .slice(checkpoint + 1)
+      .reduce(
+        (sum, m) =>
+          sum + m.content.length + JSON.stringify(m.toolCalls || []).length,
+        pendingChars,
+      );
+    return {
+      used: compaction.afterTokens + Math.ceil(extra / 3),
+      estimated: true,
+    };
+  }
   let extra = pendingChars;
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i];

@@ -55,3 +55,5 @@ export { default as Trash2 } from "lucide-react/icons/trash-2";
 export { default as Unplug } from "lucide-react/icons/unplug";
 export { default as Upload } from "lucide-react/icons/upload";
 export { default as X } from "lucide-react/icons/x";
+
+export { default as Shrink } from "lucide-react/icons/shrink";

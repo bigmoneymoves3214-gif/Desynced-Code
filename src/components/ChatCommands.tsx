@@ -3,6 +3,7 @@ import type { Bootstrap, ChatControls, AgentEvent } from "../lib/types";
 import { remote } from "../lib/dispatch";
 import { X } from "../lib/icons";
 export const commands = [
+  ["compact", "Summarize older context and keep the chat history"],
   ["goal", "Set or manage the chat objective"],
   ["mcp", "Show MCP connections"],
   ["agents", "Show reviewers"],

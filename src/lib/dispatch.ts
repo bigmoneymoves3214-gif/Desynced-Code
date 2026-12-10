@@ -120,6 +120,7 @@ export function phoneAction<T>(
         title: payload.title,
         reasoningEffort: payload.reasoningEffort,
       });
+    case "chat.compact":
     case "chat.effort":
     case "chat.history":
     case "chat.queue":

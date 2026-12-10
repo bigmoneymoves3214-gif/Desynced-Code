@@ -1,5 +1,6 @@
 #[cfg(test)]
 mod chat_tests;
+mod compaction;
 mod controls;
 mod reviewers;
 use crate::{
@@ -352,13 +353,19 @@ impl Engine {
                 if let Some(goal) = active_goal {
                     instructions.push_str(&format!("\nPersistent user goal: {}. Continue until verified or blocked. With tools enabled use report_goal with the evidence or blocker.",goal["text"]));
                 }
+                let effective = self
+                    .auto_compact(config, &instructions, &schemas, &messages, rt)
+                    .await?;
                 let context = build_context(
                     &rt.session,
                     &instructions,
-                    &messages,
+                    &effective,
                     config.capabilities.context_window,
                     config.capabilities.max_output,
                 )?;
+                if context.len() != effective.len() + 1 {
+                    return Err("Context is still too large after compaction. Reduce the latest request or tool output; earlier context was not silently discarded.".into());
+                }
                 let sid = rt.session.clone();
                 let sink = rt.sink.clone();
                 let delta: Delta =
