@@ -211,9 +211,12 @@ describe("workbench UI", () => {
     fireEvent.change(within(dialog).getByLabelText("Name"), {
       target: { value: "Rebuild checked driver" },
     });
-    fireEvent.change(within(dialog).getByLabelText("Project"), {
-      target: { value: "p" },
+    fireEvent.keyDown(within(dialog).getByLabelText("Project"), {
+      key: "ArrowDown",
     });
+    fireEvent.click(
+      await screen.findByRole("option", { name: "Driver project" }),
+    );
     fireEvent.change(within(dialog).getByLabelText("Task prompt"), {
       target: { value: "Build in the configured VM and report diagnostics." },
     });

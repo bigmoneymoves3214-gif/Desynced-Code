@@ -27,9 +27,7 @@ describe("permission and platform settings", () => {
         notify={() => {}}
       />,
     );
-    fireEvent.click(
-      screen.getByRole("button", { name: /^Permissions$/ }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: /^Permissions$/ }));
     fireEvent.click(screen.getByRole("button", { name: /Bypass Permissions/ }));
     await waitFor(() =>
       expect(api).toHaveBeenCalledWith("settings.permission", {
@@ -53,18 +51,21 @@ describe("permission and platform settings", () => {
     ).toBeInTheDocument();
   });
   it("uses bundled provider logos instead of letter placeholders", () => {
-    const { container } = render(
+    render(
       <Settings
         data={{ ...emptyState }}
         refresh={async () => {}}
         notify={() => {}}
       />,
     );
+    fireEvent.click(screen.getByRole("button", { name: "Add provider" }));
     expect(
-      container.querySelector('img[src="/brands/deepseek-color.svg"]'),
+      screen
+        .getByRole("dialog")
+        .querySelector('img[src="/brands/deepseek-color.svg"]'),
     ).toBeTruthy();
     expect(
-      container.querySelector('img[src="/brands/openai.svg"]'),
+      screen.getByRole("dialog").querySelector('img[src="/brands/openai.svg"]'),
     ).toBeTruthy();
   });
 });

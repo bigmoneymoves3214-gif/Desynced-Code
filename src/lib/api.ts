@@ -1,3 +1,4 @@
+import { remote, phoneAction } from "./dispatch";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import type { Bootstrap, ProviderConfig } from "./types";
@@ -18,6 +19,7 @@ export async function api<T>(
   action: string,
   payload: Record<string, unknown> = {},
 ): Promise<T> {
+  if (remote) return phoneAction<T>(action, payload);
   if (!native)
     throw new Error(
       "This action needs the Desynced desktop app. Start it with npm run desktop:dev.",

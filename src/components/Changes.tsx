@@ -1,3 +1,4 @@
+import { remote } from "../lib/dispatch";
 import { useEffect, useState } from "react";
 import {
   GitCompareArrows,
@@ -24,7 +25,7 @@ export function Changes({
   refresh: () => Promise<void>;
   notify: (m: string, error?: boolean) => void;
 }) {
-  const [filter, setFilter] = useState("pending"),
+  const [filter, setFilter] = useState(remote ? "all" : "pending"),
     [sideBySide, setSideBySide] = useState(false),
     [busy, setBusy] = useState("");
   const changes = [...data.changes]
@@ -53,24 +54,25 @@ export function Changes({
       <div className="page-heading">
         <div>
           <h1>Change review</h1>
-          <p>Review file snapshots and restore previous content.</p>
         </div>
-        <div className="segmented">
-          <button
-            className={!sideBySide ? "selected" : ""}
-            onClick={() => setSideBySide(false)}
-          >
-            <AlignLeft size={15} />
-            Unified
-          </button>
-          <button
-            className={sideBySide ? "selected" : ""}
-            onClick={() => setSideBySide(true)}
-          >
-            <Columns2 size={15} />
-            Split
-          </button>
-        </div>
+        {!remote && (
+          <div className="segmented">
+            <button
+              className={!sideBySide ? "selected" : ""}
+              onClick={() => setSideBySide(false)}
+            >
+              <AlignLeft size={15} />
+              Unified
+            </button>
+            <button
+              className={sideBySide ? "selected" : ""}
+              onClick={() => setSideBySide(true)}
+            >
+              <Columns2 size={15} />
+              Split
+            </button>
+          </div>
+        )}
       </div>
       <div className="view-toolbar">
         <div className="tabs">
@@ -124,8 +126,10 @@ export function Changes({
         />
       )}
       <p className="fineprint">
-        Snapshots cover native file tools and eligible workspace text changes observed during shell/MCP calls. Large, binary, generated and excluded files are outside snapshot coverage. Review newer
-        snapshots first when a file was edited more than once.
+        Snapshots cover native file tools and eligible workspace text changes
+        observed during shell/MCP calls. Large, binary, generated and excluded
+        files are outside snapshot coverage. Review newer snapshots first when a
+        file was edited more than once.
       </p>
     </div>
   );
@@ -232,7 +236,7 @@ export function DiffCard({
           )}
           <footer>
             <span>By {agent}</span>
-            {change.status === "pending" && (
+            {!remote && change.status === "pending" && (
               <div>
                 <button
                   className="button subtle"

@@ -1,3 +1,4 @@
+import { Choice } from "./Choice";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, relativeTime } from "../lib/api";
 import type {
@@ -40,10 +41,11 @@ export function ExternalChatSidebar({
   const recent = [...chats]
     .sort((a, b) => b.modifiedAt - a.modifiedAt)
     .slice(0, 8);
+  if (!recent.length && !error) return null;
   return (
     <section className="external-sidebar" aria-label="Chats from other apps">
       <div className="recent-heading">
-        <span>FROM OTHER APPS</span>
+        <span>From other apps</span>
         <button
           className="external-view-all"
           aria-label="View all external chats"
@@ -70,16 +72,10 @@ export function ExternalChatSidebar({
             </span>
           </button>
         ))}
-        {error ? (
+        {error && (
           <p className="external-sidebar-empty" title={error}>
             Some local history could not be read. View all for details.
           </p>
-        ) : (
-          !recent.length && (
-            <p className="external-sidebar-empty">
-              Locally saved Codex and Claude Code chats appear here.
-            </p>
-          )
         )}
       </div>
     </section>
@@ -385,10 +381,10 @@ export function ExternalChatDialog({
           <div className="external-import-form">
             <label>
               Project
-              <select
+              <Choice
                 aria-label="Project for copied chat"
                 value={projectId}
-                onChange={(e) => setProjectId(e.target.value)}
+                onValueChange={(value) => setProjectId(value)}
               >
                 <option value="">Choose a project</option>
                 {data.projects.map((project) => (
@@ -396,14 +392,14 @@ export function ExternalChatDialog({
                     {project.name}
                   </option>
                 ))}
-              </select>
+              </Choice>
             </label>
             <label>
               Continue with provider
-              <select
+              <Choice
                 aria-label="Provider for copied chat"
                 value={providerId}
-                onChange={(e) => setProviderId(e.target.value)}
+                onValueChange={(value) => setProviderId(value)}
               >
                 <option value="">Choose a configured provider</option>
                 {data.providers
@@ -413,7 +409,7 @@ export function ExternalChatDialog({
                       {config.name} · {config.model}
                     </option>
                   ))}
-              </select>
+              </Choice>
             </label>
           </div>
         )}

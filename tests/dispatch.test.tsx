@@ -1,5 +1,4 @@
 import React from "react";
-import { readFileSync } from "node:fs";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   cleanup,
@@ -55,88 +54,4 @@ it("enables Dispatch through native IPC and generates a pairing code", async () 
       port: 43821,
     }),
   );
-});
-it("phone pairing, prompts and diff rendering keep model output as text", async () => {
-  vi.useFakeTimers();
-  document.body.innerHTML = readFileSync(
-    "src-tauri/dispatch/index.html",
-    "utf8",
-  );
-  let paired = false;
-  const requests: {
-    path: string;
-    body: Record<string, unknown> | undefined;
-  }[] = [];
-  const snapshot = {
-    session: { id: "s", status: "idle" },
-    messages: [
-      {
-        id: "m",
-        role: "assistant",
-        content: '<img src=x onerror="alert(1)">hello',
-      },
-    ],
-    preview: "",
-    approvals: [],
-    changes: [{ id: "c", path: "a.txt", status: "pending" }],
-  };
-  const fetch = vi.fn(async (path: string, options?: RequestInit) => {
-    const body = options?.body ? JSON.parse(String(options.body)) : undefined;
-    requests.push({ path, body });
-    let value: unknown = {};
-    let status = 200;
-    if (path === "/api/pair") {
-      paired = true;
-      value = { paired: true };
-    } else if (!paired) {
-      status = 401;
-      value = { error: "Pair this device" };
-    } else if (path === "/api/state")
-      value = {
-        projects: [{ id: "p", name: "Project" }],
-        providers: [{ id: "provider", name: "Model", model: "fixture" }],
-        sessions: [{ id: "s", title: "Chat" }],
-        permissionMode: "ask",
-      };
-    else if (path === "/api/chats/s") value = snapshot;
-    else if (path === "/api/changes/c")
-      value = {
-        path: "a.txt",
-        diff: "--- a.txt\n+++ a.txt\n-old\n+<script>new</script>",
-      };
-    return { ok: status < 400, status, json: async () => value };
-  });
-  vi.stubGlobal("fetch", fetch);
-  HTMLDialogElement.prototype.showModal = vi.fn();
-  new Function(readFileSync("src-tauri/dispatch/app.js", "utf8"))();
-  await vi.advanceTimersByTimeAsync(0);
-  (document.getElementById("pair-code") as HTMLInputElement).value = "123456";
-  fireEvent.submit(document.getElementById("pair-form")!);
-  await vi.advanceTimersByTimeAsync(0);
-  expect(requests).toContainEqual({
-    path: "/api/pair",
-    body: { code: "123456", name: "My phone" },
-  });
-  fireEvent.change(document.getElementById("chats")!, {
-    target: { value: "s" },
-  });
-  await vi.advanceTimersByTimeAsync(0);
-  expect(document.querySelector("#messages img")).toBeNull();
-  expect(document.getElementById("messages")).toHaveTextContent(
-    '<img src=x onerror="alert(1)">hello',
-  );
-  fireEvent.click(document.querySelector(".change")!);
-  await vi.advanceTimersByTimeAsync(0);
-  expect(document.querySelector("#diff .added")).toHaveTextContent(
-    "+<script>new</script>",
-  );
-  expect(document.querySelector("#diff script")).toBeNull();
-  (document.getElementById("prompt") as HTMLTextAreaElement).value =
-    "Fix this on my computer";
-  fireEvent.submit(document.getElementById("prompt-form")!);
-  await vi.advanceTimersByTimeAsync(0);
-  expect(requests).toContainEqual({
-    path: "/api/chats/s/prompt",
-    body: { prompt: "Fix this on my computer" },
-  });
 });

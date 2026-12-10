@@ -27,7 +27,7 @@
 .wb-detail-tabs button[aria-selected="true"] {
   color: #ececf1;
   border-bottom-color: var(--accent);
-  background: linear-gradient(0deg, #ec514a0b, transparent);
+  background: var(--panel);
 }
 .wb-tabs button:hover,
 .wb-detail-tabs button:hover {

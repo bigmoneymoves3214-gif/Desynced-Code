@@ -23,6 +23,7 @@ impl Store {
  CREATE TABLE IF NOT EXISTS records (kind TEXT NOT NULL,id TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(kind,id));
  CREATE INDEX IF NOT EXISTS message_session ON records(json_extract(body,'$.sessionId')) WHERE kind='message';
  CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY,session TEXT,body TEXT NOT NULL);
+ CREATE INDEX IF NOT EXISTS audit_session ON audit(session,id);
  CREATE VIRTUAL TABLE IF NOT EXISTS knowledge USING fts5(title,body,source,version);").map_err(|e|e.to_string())?;
         // A running process cannot survive an application restart. Keep history, clear stale states.
         let store = Self { db: Mutex::new(db) };
@@ -108,7 +109,12 @@ impl Store {
     /// Bounded phone transcript; screenshot and tool payloads stay out of the query.
     pub fn dispatch_messages(&self, session: &str) -> Result<Vec<serde_json::Value>> {
         let db = self.db.lock().map_err(|e| e.to_string())?;
-        let mut query = db.prepare("SELECT json_object('id',id,'role',json_extract(body,'$.role'),'content',json_extract(body,'$.content'),'createdAt',json_extract(body,'$.createdAt')) FROM records WHERE kind='message' AND json_extract(body,'$.sessionId')=?1 AND json_extract(body,'$.role') IN ('user','assistant') ORDER BY rowid DESC LIMIT 60").map_err(|e|e.to_string())?;
+        let mut query = db.prepare("SELECT json_object('id',id,'role',json_extract(body,'$.role'),'content',json_extract(body,'$.content'), 'createdAt',json_extract(body,'$.createdAt'),
+            'usage',json_object(
+                'inputTokens',coalesce(json_extract(body,'$.usage.inputTokens'),0),
+                'outputTokens',coalesce(json_extract(body,'$.usage.outputTokens'),0),
+                'estimatedCost',json_extract(body,'$.usage.estimatedCost')
+            )) FROM records WHERE kind='message'  AND json_extract(body,'$.sessionId')=?1 AND json_extract(body,'$.role') IN ('user','assistant') ORDER BY rowid DESC LIMIT 60").map_err(|e|e.to_string())?;
         let rows = query
             .query_map([session], |row| row.get::<_, String>(0))
             .map_err(|e| e.to_string())?;
@@ -119,6 +125,43 @@ impl Store {
             .collect::<Result<_>>()?;
         messages.reverse();
         Ok(messages)
+    }
+    /// Project only the activity fields displayed on paired devices.
+    pub fn dispatch_activity(&self, session: &str) -> Result<Vec<AgentEvent>> {
+        let db = self.db.lock().map_err(|e| e.to_string())?;
+        let mut stmt = db
+            .prepare(
+                "SELECT json_extract(body,'$.kind'), json_extract(body,'$.createdAt'),
+                json_extract(body,'$.data.name'), json_extract(body,'$.data.iteration'),
+                json_extract(body,'$.data.path'), json_extract(body,'$.data.status')
+            FROM audit WHERE session=?1 AND json_extract(body,'$.kind') IN
+                ('iteration','status','toolStart','toolEnd','change','knowledge')
+            ORDER BY id DESC LIMIT 35",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([session], |row| {
+                let kind: String = row.get(0)?;
+                let data = match kind.as_str() {
+                    "toolStart" => serde_json::json!({"name":row.get::<_,Option<String>>(2)?}),
+                    "iteration" => serde_json::json!({"iteration":row.get::<_,Option<u64>>(3)?}),
+                    "change" => serde_json::json!({"path":row.get::<_,Option<String>>(4)?}),
+                    "status" => serde_json::json!({"status":row.get::<_,Option<String>>(5)?}),
+                    _ => serde_json::json!({}),
+                };
+                Ok(AgentEvent {
+                    session_id: session.to_owned(),
+                    created_at: row.get(1)?,
+                    kind,
+                    data,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        let mut events = rows
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(|e| e.to_string())?;
+        events.reverse();
+        Ok(events)
     }
     pub fn status(&self, session: &str, status: &str) -> Result<()> {
         let mut s: Session = self.get("session", session)?;

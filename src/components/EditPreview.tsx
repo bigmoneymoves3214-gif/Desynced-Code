@@ -1,3 +1,4 @@
+import { remote } from "../lib/dispatch";
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { diffStats } from "../lib/diff";
@@ -21,6 +22,7 @@ export function EditPreview({
     [diff, setDiff] = useState(""),
     [busy, setBusy] = useState(false);
   useEffect(() => {
+    if (remote) return;
     let active = true;
     api<string>("change.diff", { id: change.id })
       .then((d) => {
@@ -32,8 +34,9 @@ export function EditPreview({
     };
   }, [change.id]);
   const stats = diffStats(diff);
-  const kind =
-    change.before === null
+  const kind = remote
+    ? "Changed"
+    : change.before === null
       ? "Added"
       : change.after === null
         ? "Deleted"
@@ -53,10 +56,12 @@ export function EditPreview({
             {change.status !== "pending" ? ` · ${change.status}` : ""}
           </small>
         </span>
-        <span className="diff-stats">
-          <b>+{stats.additions}</b>
-          <i>−{stats.deletions}</i>
-        </span>
+        {!remote && (
+          <span className="diff-stats">
+            <b>+{stats.additions}</b>
+            <i>−{stats.deletions}</i>
+          </span>
+        )}
         <ChevronRight size={14} />
       </button>
       {open && (
@@ -66,22 +71,24 @@ export function EditPreview({
           wide
           close={() => setOpen(false)}
         >
-          <div className="inline-diff-toolbar segmented">
-            <button
-              className={!split ? "selected" : ""}
-              onClick={() => setSplit(false)}
-            >
-              <AlignLeft size={14} />
-              Unified
-            </button>
-            <button
-              className={split ? "selected" : ""}
-              onClick={() => setSplit(true)}
-            >
-              <Columns2 size={14} />
-              Split
-            </button>
-          </div>
+          {!remote && (
+            <div className="inline-diff-toolbar segmented">
+              <button
+                className={!split ? "selected" : ""}
+                onClick={() => setSplit(false)}
+              >
+                <AlignLeft size={14} />
+                Unified
+              </button>
+              <button
+                className={split ? "selected" : ""}
+                onClick={() => setSplit(true)}
+              >
+                <Columns2 size={14} />
+                Split
+              </button>
+            </div>
+          )}
           <DiffCard
             change={change}
             split={split}

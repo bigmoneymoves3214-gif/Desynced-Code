@@ -1,9 +1,12 @@
+import { remote } from "../lib/dispatch";
+import { Choice } from "./Choice";
 import { ProviderIcon } from "./ProviderIcon";
 import { SkillPicker } from "./SkillPicker";
 import { EditPreview } from "./EditPreview";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowUp,
+  PanelRightOpen,
   Paperclip,
   Square,
   FolderOpen,
@@ -64,7 +67,9 @@ export function Chat({
   changes,
   notify,
   onAttachmentsChange,
+  openContext,
 }: {
+  openContext: () => void;
   data: Bootstrap;
   project?: Project;
   session?: Session;
@@ -111,24 +116,24 @@ export function Chat({
     .map((e) => String(e.data.text || ""))
     .join("")
     .slice(-100000);
-  const usage = messages.reduce(
-    (u, m) => ({
-      input: u.input + m.usage.inputTokens,
-      output: u.output + m.usage.outputTokens,
-      cost: u.cost + (m.usage.estimatedCost || 0),
-      estimated: u.estimated || m.usage.estimatedCost !== null,
-    }),
-    { input: 0, output: 0, cost: 0, estimated: false },
-  );
-  const contextEstimate = Math.ceil(
-    messages.reduce(
-      (n, m) => n + m.content.length + JSON.stringify(m.toolCalls).length,
-      0,
-    ) / 3,
-  );
+  const lastInput = messages
+    .slice()
+    .reverse()
+    .find((m) => m.usage.inputTokens > 0)?.usage.inputTokens;
+  const limit = provider?.config.capabilities.contextWindow;
+  const contextLabel =
+    lastInput && limit
+      ? `${Math.round((100 * lastInput) / limit)}% context`
+      : "Context";
+  const followTail = useRef(true);
+  const viewport = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages.length, streaming]);
+    followTail.current = true;
+  }, [session?.id]);
+  useEffect(() => {
+    if (followTail.current && viewport.current)
+      viewport.current.scrollTop = viewport.current.scrollHeight;
+  }, [messages.length, streaming, session?.id]);
   useEffect(() => {
     setAttachments([]);
     setShowTerminal(false);
@@ -179,7 +184,14 @@ export function Chat({
     }
   };
   const submit = async () => {
-    if (!draft.trim() || sending || active || permissionBusy || skillBusy)
+    if (
+      !draft.trim() ||
+      attaching ||
+      sending ||
+      active ||
+      permissionBusy ||
+      skillBusy
+    )
       return;
     setSending(true);
     try {
@@ -226,75 +238,40 @@ export function Chat({
         }
       }}
     >
-      <div className="conversation-scroll">
+      <div
+        className="conversation-scroll"
+        ref={viewport}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          followTail.current =
+            el.scrollHeight - el.scrollTop - el.clientHeight < 64;
+        }}
+      >
         {!hasMessages ? (
           <div className="welcome">
-            <h1>What do you want to work on?</h1>
+            <h1>What are we working on?</h1>
 
-            <div className="starter-prompts">
-              {[
-                {
-                  icon: ScanLine,
-                  name: "Explore a codebase",
-                  description: "Find the shape of a project",
-                  prompt:
-                    "Explore this codebase. Explain its architecture, main entry points and how to run its tests. Start by reading the project structure.",
-                },
-                {
-                  icon: Code2,
-                  name: "Build something",
-                  description: "Take an idea to implementation",
-                  prompt:
-                    "Help me implement a feature in this project. First inspect the codebase, then ask me what I want to build.",
-                },
-                {
-                  icon: Bug,
-                  name: "Track down a bug",
-                  description: "Understand it. Fix it. Verify it.",
-                  prompt:
-                    "Help me debug this project. Inspect the project configuration and tests, then ask me for the failing behavior and reproduction steps.",
-                },
-              ].map((p) => (
-                <button
-                  key={p.name}
-                  onClick={() => {
-                    setDraft(p.prompt);
-                    input.current?.focus();
-                  }}
-                >
-                  <p.icon size={18} />
-                  <strong>{p.name}</strong>
-                </button>
-              ))}
-            </div>
-            {(!project || !provider?.hasKey) && (
+            {!remote && (!project || !provider?.hasKey) && (
               <div className="setup-checklist">
-                <button
-                  onClick={project ? () => input.current?.focus() : addProject}
-                  className={project ? "done" : ""}
-                >
-                  {project ? (
-                    <Check size={15} />
-                  ) : (
-                    <span className="step-number">1</span>
-                  )}
-                  {project ? project.name : "Open a project"}
-                  <ChevronRight size={14} />
-                </button>
-                <i />
-                <button
-                  onClick={settings}
-                  className={provider?.hasKey ? "done" : ""}
-                >
-                  {provider?.hasKey ? (
-                    <Check size={15} />
-                  ) : (
-                    <span className="step-number">2</span>
-                  )}
-                  {provider?.hasKey ? "Model connected" : "Connect a model"}
-                  <ChevronRight size={14} />
-                </button>
+                {!project && (
+                  <button onClick={addProject}>
+                    <FolderOpen size={15} />
+                    Open project
+                  </button>
+                )}
+                {!provider?.hasKey && (
+                  <button onClick={settings}>
+                    <Bot size={15} />
+                    Connect a model
+                  </button>
+                )}
               </div>
+            )}
+            {remote && (!project || !provider) && (
+              <p>
+                Open a project and configure a provider on your computer to
+                start a chat.
+              </p>
             )}
           </div>
         ) : (
@@ -432,6 +409,18 @@ export function Chat({
                   </div>
                 </article>
               ))}
+            {remote &&
+              data.changes
+                .filter((c) => c.sessionId === session?.id)
+                .map((c) => (
+                  <EditPreview
+                    key={c.id}
+                    change={c}
+                    disabled={active}
+                    refresh={refresh}
+                    notify={notify}
+                  />
+                ))}
             {streaming && (
               <article className="message assistant streaming">
                 <div className="message-avatar">
@@ -602,28 +591,32 @@ export function Chat({
                 }}
               />
               <span className="toolbar-divider" />
-              <SkillPicker
-                selected={session ? session.enabledSkills || [] : enabledSkills}
-                disabled={active || sending}
-                busy={skillBusy}
-                change={async (ids) => {
-                  setSkillBusy(true);
-                  try {
-                    await chooseSkills(ids);
-                  } catch (e) {
-                    notify(String(e), true);
-                  } finally {
-                    setSkillBusy(false);
+              {!remote && (
+                <SkillPicker
+                  selected={
+                    session ? session.enabledSkills || [] : enabledSkills
                   }
-                }}
-                notify={notify}
-                target={
-                  (session ? session.executionTarget : executionTarget)
-                    ? `VM · ${data.vmTargets.find((t) => t.id === (session ? session.executionTarget : executionTarget))?.name || "Unavailable"}`
-                    : "This computer"
-                }
-                vision={!!provider?.config.capabilities.vision}
-              />
+                  disabled={active || sending}
+                  busy={skillBusy}
+                  change={async (ids) => {
+                    setSkillBusy(true);
+                    try {
+                      await chooseSkills(ids);
+                    } catch (e) {
+                      notify(String(e), true);
+                    } finally {
+                      setSkillBusy(false);
+                    }
+                  }}
+                  notify={notify}
+                  target={
+                    (session ? session.executionTarget : executionTarget)
+                      ? `VM · ${data.vmTargets.find((t) => t.id === (session ? session.executionTarget : executionTarget))?.name || "Unavailable"}`
+                      : "This computer"
+                  }
+                  vision={!!provider?.config.capabilities.vision}
+                />
+              )}
               <div className="composer-select model-select">
                 <span className="model-glyph">
                   {provider ? (
@@ -632,13 +625,13 @@ export function Chat({
                     <Bot size={15} />
                   )}
                 </span>
-                <select
+                <Choice
                   aria-label="Model provider"
-                  disabled={active}
+                  disabled={active || (remote && !!session)}
                   value={session?.providerId || providerId}
-                  onChange={(e) => {
-                    if (e.target.value === "__configure") settings();
-                    else chooseProvider(e.target.value);
+                  onValueChange={(value) => {
+                    if (value === "__configure") settings();
+                    else chooseProvider(value);
                   }}
                 >
                   <option value="" disabled>
@@ -649,8 +642,10 @@ export function Chat({
                       {p.config.name} · {p.config.model}
                     </option>
                   ))}
-                  <option value="__configure">Configure providers…</option>
-                </select>
+                  {!remote && (
+                    <option value="__configure">Configure providers…</option>
+                  )}
+                </Choice>
                 <ChevronDown size={12} />
               </div>
             </div>
@@ -663,17 +658,19 @@ export function Chat({
                 ) : (
                   <ShieldCheck size={13} />
                 )}
-                <select
+                <Choice
                   aria-label="Permission mode"
                   title={
-                    active
-                      ? "Applies to the next run; the current run keeps its permissions."
-                      : "Choose permissions for the next agent run"
+                    remote
+                      ? "Permission mode is set on your computer"
+                      : active
+                        ? "Applies to the next run; the current run keeps its permissions."
+                        : "Choose permissions for the next agent run"
                   }
                   value={data.permissionMode}
-                  disabled={permissionBusy || sending}
-                  onChange={async (e) => {
-                    const mode = e.target.value;
+                  disabled={permissionBusy || sending || remote}
+                  onValueChange={async (value) => {
+                    const mode = value;
                     setPermissionBusy(true);
                     try {
                       await choosePermission(mode);
@@ -688,7 +685,7 @@ export function Chat({
                   <option value="automatic">Automatic reads</option>
                   <option value="trusted">Trusted files</option>
                   <option value="bypass">Bypass Permissions</option>
-                </select>
+                </Choice>
                 <ChevronDown size={11} />
               </div>
               {active ? (
@@ -704,7 +701,12 @@ export function Chat({
                   className="send-button"
                   onClick={() => void submit()}
                   disabled={
-                    !draft.trim() || sending || permissionBusy || skillBusy
+                    !draft.trim() ||
+                    !!attaching ||
+                    sending ||
+                    permissionBusy ||
+                    skillBusy ||
+                    (remote && (!project || !provider))
                   }
                   aria-label="Send request"
                 >
@@ -721,7 +723,7 @@ export function Chat({
         <div className="composer-footer">
           {(data.windowsVmEnabled || session?.executionTarget) && (
             <div className="workspace-select">
-              <select
+              <Choice
                 aria-label="Execution target"
                 disabled={!!session}
                 value={
@@ -729,7 +731,7 @@ export function Chat({
                     ? session.executionTarget || ""
                     : executionTarget || ""
                 }
-                onChange={(e) => chooseExecutionTarget?.(e.target.value)}
+                onValueChange={(value) => chooseExecutionTarget?.(value)}
               >
                 <option value="">This computer</option>
                 {data.vmTargets
@@ -750,20 +752,20 @@ export function Chat({
                       VM unavailable
                     </option>
                   )}
-              </select>
+              </Choice>
             </div>
           )}
           <div className="workspace-select">
             <FolderOpen size={13} />
             {data.projects.length ? (
               <>
-                <select
+                <Choice
                   aria-label="Workspace"
                   value={project?.id || ""}
                   disabled={!!session}
-                  onChange={(e) => {
-                    if (e.target.value === "__open") addProject();
-                    else chooseProject(e.target.value);
+                  onValueChange={(value) => {
+                    if (value === "__open") addProject();
+                    else chooseProject(value);
                   }}
                 >
                   <option value="" disabled>
@@ -774,10 +776,14 @@ export function Chat({
                       {p.name}
                     </option>
                   ))}
-                  <option value="__open">Open another folder…</option>
-                </select>
+                  {!remote && (
+                    <option value="__open">Open another folder…</option>
+                  )}
+                </Choice>
                 <ChevronDown size={11} />
               </>
+            ) : remote ? (
+              <span>No projects on host</span>
             ) : (
               <button onClick={addProject}>
                 Select workspace
@@ -785,20 +791,18 @@ export function Chat({
               </button>
             )}
           </div>
-          {hasMessages ? (
-            <span title="Approximate context size; provider token counts shown after each response">
-              ~{contextEstimate.toLocaleString()} context ·{" "}
-              {(usage.input + usage.output).toLocaleString()} tokens
-              {usage.estimated ? ` · ~$${usage.cost.toFixed(4)}` : ""}
-            </span>
-          ) : (
-            <span>
-              <kbd>↵</kbd> to send <i>·</i> <kbd>shift ↵</kbd> for a new line
-            </span>
-          )}
+          <button
+            className="composer-context"
+            aria-label="Open context details"
+            aria-controls="session-context"
+            onClick={openContext}
+          >
+            <PanelRightOpen size={13} />
+            {contextLabel}
+          </button>
         </div>
       </div>
-      {!native && (
+      {!native && !remote && (
         <div className="chat-bottom-note">
           Browser preview · Local execution requires the desktop app
         </div>
@@ -807,16 +811,44 @@ export function Chat({
   );
 }
 export function Activity({
+  providerId,
+  messages,
+  executionTarget,
+  enabledSkills,
   events,
   session,
   project,
   data,
 }: {
+  providerId: string;
+  messages: Message[];
+  executionTarget?: string;
+  enabledSkills: string[];
   events: AgentEvent[];
   session?: Session;
   project?: Project;
   data: Bootstrap;
 }) {
+  const provider = data.providers.find(
+    (p) => p.config.id === (session?.providerId || providerId),
+  )?.config;
+  const target = session ? session.executionTarget : executionTarget;
+  const lastInput = messages
+    .slice()
+    .reverse()
+    .find((m) => m.usage.inputTokens > 0)?.usage.inputTokens;
+  const skills = session?.enabledSkills || enabledSkills;
+  const visibleUsage = messages.reduce(
+    (total, m) => total + m.usage.inputTokens + m.usage.outputTokens,
+    0,
+  );
+  const estimatedCost = messages.reduce<number | null>(
+    (total, m) =>
+      m.usage.estimatedCost === null
+        ? total
+        : (total || 0) + m.usage.estimatedCost,
+    null,
+  );
   const steps = events.filter((e) =>
     [
       "toolStart",
@@ -857,7 +889,7 @@ export function Activity({
         {project && (
           <div className="context-detail">
             <ShieldCheck size={13} />
-            {session?.executionTarget
+            {target
               ? "Read-only host source inspection"
               : "Scoped filesystem access"}
           </div>
@@ -865,29 +897,52 @@ export function Activity({
         <div className="context-row">
           <span>Execution</span>
           <strong>
-            {session?.executionTarget
-              ? `VM · ${data.vmTargets.find((t) => t.id === session.executionTarget)?.name || "Unavailable"}`
-              : "This computer"}
+            {target
+              ? `VM · ${data.vmTargets.find((t) => t.id === target)?.name || "Unavailable"}`
+              : remote
+                ? "Host computer"
+                : "This computer"}
           </strong>
         </div>
       </div>
       <div className="activity-section">
-        <div className="eyebrow">INTELLIGENCE</div>
+        <div className="eyebrow">Model & permissions</div>
         <div className="context-row">
           <span>Model</span>
-          <strong>{session?.model || "Not selected"}</strong>
-        </div>
-        <div className="context-row">
-          <span>MCP servers</span>
           <strong>
-            {session?.executionTarget
-              ? "Unavailable in VM chats"
-              : `${data.connectedServers.length} connected`}
+            {session?.model || provider?.model || "Choose a model"}
           </strong>
         </div>
         <div className="context-row">
-          <span>Knowledge</span>
-          <strong>14 skills · 13 research chapters</strong>
+          <span>Context window</span>
+          <strong>
+            {provider?.capabilities.contextWindow?.toLocaleString() ||
+              "Unknown"}
+          </strong>
+        </div>
+        <div className="context-row">
+          <span>Last request</span>
+          <strong>
+            {lastInput
+              ? lastInput.toLocaleString() + " input tokens"
+              : "No usage reported"}
+          </strong>
+        </div>
+        <div className="context-row">
+          <span>{remote ? "Visible chat tokens" : "Chat tokens"}</span>
+          <strong>
+            {visibleUsage ? visibleUsage.toLocaleString() : "No usage reported"}
+          </strong>
+        </div>
+        {estimatedCost !== null && (
+          <div className="context-row">
+            <span>Estimated cost</span>
+            <strong>${estimatedCost.toFixed(4)}</strong>
+          </div>
+        )}
+        <div className="context-row">
+          <span>Skills</span>
+          <strong>{skills.length ? skills.join(", ") : "None selected"}</strong>
         </div>
         <div className="context-row">
           <span>Permission mode</span>

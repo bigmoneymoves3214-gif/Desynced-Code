@@ -1,3 +1,4 @@
+import { Choice } from "./Choice";
 import { useEffect, useState } from "react";
 import {
   FolderOpen,
@@ -717,15 +718,16 @@ export function MCP({ data, refresh, notify }: Shared) {
               </label>
               <label>
                 Transport
-                <select
+                <Choice
+                  aria-label="Transport"
                   value={editing.transport}
-                  onChange={(e) =>
-                    setEditing({ ...editing, transport: e.target.value })
+                  onValueChange={(value) =>
+                    setEditing({ ...editing, transport: value })
                   }
                 >
                   <option value="stdio">Local · stdio</option>
                   <option value="http">Remote · Streamable HTTP</option>
-                </select>
+                </Choice>
               </label>
             </div>
             {editing.transport === "stdio" ? (

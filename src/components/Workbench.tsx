@@ -1,3 +1,5 @@
+import { copyText } from "../lib/clipboard";
+import { Choice } from "./Choice";
 import { useEffect, useRef, useState } from "react";
 import { api, chooseBinaryFile, native } from "../lib/api";
 import type { Bootstrap } from "../lib/types";
@@ -35,7 +37,7 @@ type Props = {
 const PAGE_BYTES = 512;
 const copy = async (text: string, notify: Props["notify"]) => {
   try {
-    await navigator.clipboard.writeText(text);
+    await copyText(text);
     notify("Copied.");
   } catch (error) {
     notify(String(error), true);
@@ -742,14 +744,15 @@ function AddressCalculator({
         <div className="wb-address-form">
           <label>
             Input kind
-            <select
+            <Choice
+              aria-label="Input kind"
               value={kind}
-              onChange={(e) => setKind(e.target.value as AddressKind)}
+              onValueChange={(value) => setKind(value as AddressKind)}
             >
               <option value="rva">Relative virtual address (RVA)</option>
               <option value="va">Virtual address (VA)</option>
               <option value="file">File offset</option>
-            </select>
+            </Choice>
           </label>
           <label>
             Address
@@ -948,9 +951,10 @@ function Workflows({ data, notify, onUse }: Props) {
       </div>
       <label className="wb-project-filter">
         Project
-        <select
+        <Choice
+          aria-label="Project"
           value={projectFilter}
-          onChange={(e) => setProjectFilter(e.target.value)}
+          onValueChange={(value) => setProjectFilter(value)}
         >
           <option value="">Current project / all workflows</option>
           {data.projects.map((p) => (
@@ -958,7 +962,7 @@ function Workflows({ data, notify, onUse }: Props) {
               {p.name}
             </option>
           ))}
-        </select>
+        </Choice>
       </label>
       {error && (
         <div className="wb-error" role="alert">
@@ -1018,10 +1022,11 @@ function Workflows({ data, notify, onUse }: Props) {
             </label>
             <label>
               Project
-              <select
+              <Choice
+                aria-label="Project"
                 value={editing.projectId || ""}
-                onChange={(e) =>
-                  setEditing({ ...editing, projectId: e.target.value || null })
+                onValueChange={(value) =>
+                  setEditing({ ...editing, projectId: value || null })
                 }
               >
                 <option value="">Use with any project</option>
@@ -1030,7 +1035,7 @@ function Workflows({ data, notify, onUse }: Props) {
                     {p.name}
                   </option>
                 ))}
-              </select>
+              </Choice>
             </label>
             <label>
               Task prompt

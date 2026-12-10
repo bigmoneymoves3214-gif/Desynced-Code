@@ -953,7 +953,7 @@ pre {
   justify-content: center;
   margin: 0 auto 28px;
   position: relative;
-  background: radial-gradient(ellipse, #b64c4012 0%, transparent 70%);
+  background: var(--panel);
   border-radius: 50%;
 }
 .welcome-emblem > .brand-mark {
@@ -997,7 +997,7 @@ pre {
   border: 1px solid #28282e;
   border-radius: 9px;
   padding: 17px 16px;
-  background: linear-gradient(120deg, #ffffff03, transparent);
+  background: var(--panel);
   text-align: left;
   transition:
     background 0.2s,
@@ -2016,7 +2016,7 @@ pre {
   padding: 19px;
   border: 1px solid #2b2b31;
   border-radius: 10px;
-  background: linear-gradient(130deg, #161619, #101013);
+  background: var(--panel);
   display: flex;
   flex-direction: column;
   transition: border-color 0.2s;
@@ -2250,11 +2250,7 @@ pre {
 }
 .preview-sidebar {
   width: 23%;
-  background: repeating-linear-gradient(
-    to bottom,
-    #242429 0 5px,
-    transparent 5px 25px
-  );
+  background: var(--panel);
   border-right: 1px solid #28282f;
   opacity: 0.7;
 }

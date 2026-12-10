@@ -1,3 +1,9 @@
+import {
+  phoneRequest,
+  phoneState,
+  remote,
+  type PhoneChat,
+} from "./lib/dispatch";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -57,15 +63,19 @@ import {
   ExternalChatsSection,
 } from "./components/ExternalChats";
 import { Workbench } from "./components/Workbench";
-const navigation: { id: Page; name: string; icon: typeof MessageSquare }[] = [
-  { id: "chats", name: "Chats", icon: MessageSquare },
-  { id: "projects", name: "Projects", icon: FolderOpen },
-  { id: "agents", name: "Agents", icon: Bot },
-  { id: "changes", name: "Changes", icon: GitCompareArrows },
-  { id: "mcp", name: "MCP servers", icon: Network },
-  { id: "skills", name: "Skills & knowledge", icon: BookOpen },
-  { id: "tools", name: "Tools", icon: Bug },
-];
+const allNavigation: { id: Page; name: string; icon: typeof MessageSquare }[] =
+  [
+    { id: "chats", name: "Chats", icon: MessageSquare },
+    { id: "projects", name: "Projects", icon: FolderOpen },
+    { id: "agents", name: "Agents", icon: Bot },
+    { id: "changes", name: "Changes", icon: GitCompareArrows },
+    { id: "mcp", name: "MCP servers", icon: Network },
+    { id: "skills", name: "Skills & knowledge", icon: BookOpen },
+    { id: "tools", name: "Tools", icon: Bug },
+  ];
+const navigation = remote
+  ? allNavigation.filter((n) => n.id === "chats")
+  : allNavigation;
 function formatExternalErrors(errors: string[]): string {
   return errors.length
     ? "Some local history could not be read:\n" +
@@ -92,7 +102,7 @@ export default function App() {
     [rename, setRename] = useState(""),
     [deleting, setDeleting] = useState<Session | null>(null),
     [openMenu, setOpenMenu] = useState(""),
-    [booting, setBooting] = useState(native),
+    [booting, setBooting] = useState(native || remote),
     [approvalBusy, setApprovalBusy] = useState("");
   const [externalPreview, setExternalPreview] = useState<ExternalChat | null>(
       null,
@@ -104,7 +114,7 @@ export default function App() {
       () => localStorage.getItem("desynced.sidebarCollapsed") === "true",
     ),
     [activityOpen, setActivityOpen] = useState(
-      () => localStorage.getItem("desynced.activityOpen") !== "false",
+      () => localStorage.getItem("desynced.activityOpen") === "true",
     ),
     [sidebarWidth, setSidebarWidth] = useState(
       () => Number(localStorage.getItem("desynced.sidebarWidth")) || 248,
@@ -125,13 +135,16 @@ export default function App() {
     [],
   );
   const refresh = useCallback(async () => {
-    if (!native) return;
-    const state = await api<Bootstrap>("bootstrap");
+    if (!native && !remote) return;
+    const state = remote
+      ? await phoneState(emptyState)
+      : await api<Bootstrap>("bootstrap");
     setData(state);
     setProjectId((p) => p || state.projects[0]?.id || "");
     setProviderId((p) => p || state.providers[0]?.config.id || "");
   }, []);
   useEffect(() => {
+    if (remote) return;
     refresh()
       .catch((e) => notify(String(e), true))
       .finally(() => setBooting(false));
@@ -170,7 +183,9 @@ export default function App() {
       void pending.then((stop) => stop()).catch(() => {});
     };
   }, [refresh, notify]);
-  const savedExternalError = formatExternalErrors(data.externalChatErrors || []);
+  const savedExternalError = formatExternalErrors(
+    data.externalChatErrors || [],
+  );
   useEffect(() => {
     setExternalError(savedExternalError);
   }, [savedExternalError]);
@@ -262,8 +277,76 @@ export default function App() {
     };
   }, [refresh, notify]);
   useEffect(() => {
+    if (!remote) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      try {
+        const next = await phoneState(emptyState, controller.signal);
+        const detail = sessionId
+          ? await phoneRequest<PhoneChat>(
+              "chats/" + encodeURIComponent(sessionId),
+              undefined,
+              controller.signal,
+            )
+          : null;
+        if (controller.signal.aborted || currentRef.current !== sessionId)
+          return;
+        if (detail) {
+          next.changes = detail.changes.map((c) => ({
+            ...c,
+            sessionId,
+            createdAt: 0,
+            before: null,
+            after: null,
+          }));
+          setMessages(
+            detail.messages.map((m) => ({
+              ...m,
+              sessionId,
+              toolCallId: null,
+              toolCalls: [],
+            })),
+          );
+          setStreams({ [sessionId]: detail.preview });
+          setEvents({
+            [sessionId]: [
+              ...(detail.activity || []),
+              ...(detail.error
+                ? [
+                    {
+                      kind: "error",
+                      sessionId,
+                      createdAt: 0,
+                      data: { message: detail.error },
+                    },
+                  ]
+                : []),
+            ],
+          });
+        }
+        setApprovals(detail?.approvals || []);
+        setData(next);
+        setProjectId((p) => p || next.projects[0]?.id || "");
+        setProviderId((p) => p || next.providers[0]?.config.id || "");
+      } catch (e) {
+        if (!controller.signal.aborted) notify(String(e), true);
+      } finally {
+        if (!controller.signal.aborted) {
+          setBooting(false);
+          timer = setTimeout(poll, 2000);
+        }
+      }
+    }
+    void poll();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [sessionId, notify]);
+  useEffect(() => {
+    setMessages([]);
     if (!sessionId || !native) {
-      setMessages([]);
       return;
     }
     let active = true;
@@ -372,19 +455,21 @@ export default function App() {
         const provider = data.providers.find((p) => p.config.id === providerId);
         if (!provider?.hasKey) {
           notify("Add a provider API key in Settings to start an agent.", true);
-          setPage("settings");
+          if (!remote) setPage("settings");
           return false;
         }
         current = await api<Session>("session.create", {
           projectId: project.id,
+          title: prompt.split("\n")[0].slice(0, 60),
           providerId,
           executionTarget: executionTarget || null,
           enabledSkills,
         });
-        current = await api<Session>("session.update", {
-          id: current.id,
-          title: prompt.split("\n")[0].slice(0, 60),
-        });
+        if (!remote)
+          current = await api<Session>("session.update", {
+            id: current.id,
+            title: prompt.split("\n")[0].slice(0, 60),
+          });
         setData((d) => ({ ...d, sessions: [...d.sessions, current!] }));
         currentRef.current = current.id;
         setSessionId(current.id);
@@ -447,32 +532,69 @@ export default function App() {
   const pending = data.changes.filter((c) => c.status === "pending").length;
   const header =
     page === "chat"
-      ? session?.title || "New session"
+      ? session?.title || "New chat"
       : page === "settings"
         ? "Settings"
-        : navigation.find((n) => n.id === page)?.name || "Workspace";
+        : allNavigation.find((n) => n.id === page)?.name || "Workspace";
   const commands = [
-    { name: "New session", action: newSession, icon: Plus },
-    {
-      name: "Open a project",
-      action: () => void addProject(),
-      icon: FolderOpen,
-    },
+    { name: "New chat", action: newSession, icon: Plus },
+    ...(!remote
+      ? [
+          {
+            name: "Open a project",
+            action: () => void addProject(),
+            icon: FolderOpen,
+          },
+        ]
+      : []),
     ...navigation.map((n) => ({
       name: n.name,
       action: () => setPage(n.id),
       icon: n.icon,
     })),
-    {
-      name: "Model provider settings",
-      action: () => setPage("settings"),
-      icon: Settings,
-    },
+    ...(!remote
+      ? [
+          {
+            name: "Model provider settings",
+            action: () => setPage("settings"),
+            icon: Settings,
+          },
+        ]
+      : []),
   ].filter((c) => c.name.toLowerCase().includes((search || "").toLowerCase()));
+  const [mobileNav, setMobileNav] = useState(false);
+  const [moreNav, setMoreNav] = useState(false);
   const approval = approvals[0];
+  const resolveApproval = async (approved: boolean) => {
+    if (!approval || approvalBusy) return;
+    setApprovalBusy(approval.id);
+    try {
+      await api("approval.resolve", { id: approval.id, approved });
+      setApprovals((current) =>
+        current.filter((item) => item.id !== approval.id),
+      );
+    } catch (error) {
+      notify(String(error), true);
+    } finally {
+      setApprovalBusy("");
+    }
+  };
   return (
-    <div className={`app-shell ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
+    <div
+      className={`app-shell ${mobileNav ? "mobile-nav-open" : ""} ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}
+    >
+      {mobileNav && (
+        <button
+          aria-label="Close navigation"
+          className="mobile-scrim"
+          onClick={() => setMobileNav(false)}
+        />
+      )}
       <aside
+        onClick={(e) => {
+          if ((e.target as HTMLElement).closest("button:not(.more-nav)"))
+            setMobileNav(false);
+        }}
         className="sidebar"
         style={{ width: sidebarCollapsed ? 76 : sidebarWidth }}
       >
@@ -497,11 +619,11 @@ export default function App() {
         <button
           className="new-session-button"
           onClick={newSession}
-          title="New session"
+          title="New chat"
         >
           <Plus size={18} />
-          <span>New session</span>
-          <kbd>⌘ N</kbd>
+          <span>New chat</span>
+          <kbd>{data.hostPlatform === "windows" ? "Ctrl" : "⌘"} N</kbd>
         </button>
         <button
           className="sidebar-search"
@@ -509,38 +631,55 @@ export default function App() {
           title="Search"
         >
           <Search size={15} />
-          <span>Search anything</span>
-          <kbd>⌘ K</kbd>
+          <span>Search</span>
+          <kbd>{data.hostPlatform === "windows" ? "Ctrl" : "⌘"} K</kbd>
         </button>
         <div className="sidebar-history-scroll">
           <nav className="main-nav">
-            {navigation.map((n) => (
+            {navigation
+              .filter(
+                (n) =>
+                  ["chats", "projects", "changes"].includes(n.id) ||
+                  moreNav ||
+                  sidebarCollapsed,
+              )
+              .map((n) => (
+                <button
+                  key={n.id}
+                  className={
+                    page === n.id || (page === "chat" && n.id === "chats")
+                      ? "selected"
+                      : ""
+                  }
+                  onClick={() => setPage(n.id)}
+                  title={n.name}
+                >
+                  <n.icon size={18} />
+                  <span>{n.name}</span>
+                  {n.id === "changes" && pending > 0 && <b>{pending}</b>}
+                  {n.id === "agents" &&
+                    data.sessions.some((s) => isRunning(s.status)) && (
+                      <span className="status-dot running" />
+                    )}
+                </button>
+              ))}
+            {!remote && !sidebarCollapsed && (
               <button
-                key={n.id}
-                className={
-                  page === n.id || (page === "chat" && n.id === "chats")
-                    ? "selected"
-                    : ""
-                }
-                onClick={() => setPage(n.id)}
-                title={n.name}
+                className="more-nav"
+                aria-expanded={moreNav}
+                onClick={() => setMoreNav(!moreNav)}
               >
-                <n.icon size={18} />
-                <span>{n.name}</span>
-                {n.id === "changes" && pending > 0 && <b>{pending}</b>}
-                {n.id === "agents" &&
-                  data.sessions.some((s) => isRunning(s.status)) && (
-                    <span className="status-dot running" />
-                  )}
+                <Ellipsis size={18} />
+                <span>{moreNav ? "Fewer tools" : "More tools"}</span>
               </button>
-            ))}
+            )}
           </nav>
           <div className="sidebar-divider" />
           <div className="recent-heading">
-            <span>DESYNCED CHATS</span>
+            <span>Chats</span>
             <button
               className="icon-button"
-              aria-label="New session"
+              aria-label="New chat"
               onClick={newSession}
             >
               <Plus size={13} />
@@ -565,13 +704,15 @@ export default function App() {
                     )}
                     <span>{s.title}</span>
                   </button>
-                  <button
-                    className="session-menu-button"
-                    aria-label={`Options for ${s.title}`}
-                    onClick={() => setOpenMenu(openMenu === s.id ? "" : s.id)}
-                  >
-                    <Ellipsis size={15} />
-                  </button>
+                  {!remote && (
+                    <button
+                      className="session-menu-button"
+                      aria-label={`Options for ${s.title}`}
+                      onClick={() => setOpenMenu(openMenu === s.id ? "" : s.id)}
+                    >
+                      <Ellipsis size={15} />
+                    </button>
+                  )}
                   {openMenu === s.id && (
                     <div className="session-menu">
                       <button
@@ -605,43 +746,65 @@ export default function App() {
               </p>
             )}
           </div>
-          <ExternalChatSidebar
-            chats={data.externalChats || []}
-            error={externalError}
-            onOpen={openExternal}
-            onViewAll={() => {
-              if (attachmentCountRef.current > 0) {
-                canOpenExternal();
-                return;
-              }
-              setPage("chats");
-              setExternalFocusRequest((n) => n + 1);
-            }}
-          />
+          {!remote && (
+            <ExternalChatSidebar
+              chats={data.externalChats || []}
+              error={externalError}
+              onOpen={openExternal}
+              onViewAll={() => {
+                if (attachmentCountRef.current > 0) {
+                  canOpenExternal();
+                  return;
+                }
+                setPage("chats");
+                setExternalFocusRequest((n) => n + 1);
+              }}
+            />
+          )}
         </div>
         <div className="sidebar-bottom">
-          <button
-            className={`sidebar-settings ${page === "settings" ? "selected" : ""}`}
-            onClick={() => setPage("settings")}
-            title="Settings"
-          >
-            <Settings size={18} />
-            <span>Settings</span>
-          </button>
-          <button
-            className="workspace-button"
-            onClick={() => setPage("projects")}
-            title="Manage projects"
-          >
-            <span className="workspace-avatar">
-              {project ? project.name[0].toUpperCase() : "L"}
-            </span>
-            <span>
-              <strong>{project?.name || "Local workspace"}</strong>
-              <small>{native ? "On your machine" : "Browser preview"}</small>
-            </span>
-            <ChevronDown size={14} />
-          </button>
+          {remote ? (
+            <button
+              className="sidebar-settings"
+              onClick={() => {
+                void phoneRequest("logout", {})
+                  .then(() =>
+                    window.dispatchEvent(new Event("dispatch-unpaired")),
+                  )
+                  .catch((e) => notify(String(e), true));
+              }}
+            >
+              <PanelLeftClose size={16} />
+              <span>Disconnect</span>
+            </button>
+          ) : (
+            <>
+              <button
+                className={`sidebar-settings ${page === "settings" ? "selected" : ""}`}
+                onClick={() => setPage("settings")}
+                title="Settings"
+              >
+                <Settings size={18} />
+                <span>Settings</span>
+              </button>
+              <button
+                className="workspace-button"
+                onClick={() => setPage("projects")}
+                title="Manage projects"
+              >
+                <span className="workspace-avatar">
+                  {project ? project.name[0].toUpperCase() : "L"}
+                </span>
+                <span>
+                  <strong>{project?.name || "Local workspace"}</strong>
+                  <small>
+                    {native ? "On your machine" : "Browser preview"}
+                  </small>
+                </span>
+                <ChevronDown size={14} />
+              </button>
+            </>
+          )}
         </div>
         {!sidebarCollapsed && (
           <div
@@ -662,6 +825,13 @@ export default function App() {
       </aside>
       <main className="main-area">
         <header className="topbar" data-tauri-drag-region>
+          <button
+            className="icon-button mobile-nav-toggle"
+            aria-label="Open navigation"
+            onClick={() => setMobileNav(true)}
+          >
+            <PanelLeftOpen size={18} />
+          </button>
           <div className="breadcrumbs">
             <span>{project?.name || "Workspace"}</span>
             <ChevronRight size={12} />
@@ -671,14 +841,9 @@ export default function App() {
             )}
           </div>
           <div className="topbar-actions">
-            {!native && <Badge>Desktop preview</Badge>}
+            {remote && <span className="dispatch-label">Dispatch</span>}
             {page === "chat" && (
               <>
-                <span className="topbar-local">
-                  <span className="local-indicator" />
-                  Local workspace
-                </span>
-                <span className="topbar-separator" />
                 <button
                   className="icon-button"
                   aria-label={
@@ -686,6 +851,8 @@ export default function App() {
                       ? "Hide session context"
                       : "Show session context"
                   }
+                  aria-expanded={activityOpen}
+                  aria-controls="session-context"
                   onClick={() => setActivityOpen(!activityOpen)}
                 >
                   {activityOpen ? (
@@ -716,6 +883,7 @@ export default function App() {
               <div className="content-area">
                 {page === "chat" && (
                   <Chat
+                    openContext={() => setActivityOpen(true)}
                     data={data}
                     refresh={refresh}
                     project={project}
@@ -826,11 +994,10 @@ export default function App() {
                     <div className="page-heading">
                       <div>
                         <h1>Desynced chats</h1>
-                        <p>Conversations saved in Desynced.</p>
                       </div>
                       <button className="button primary" onClick={newSession}>
                         <Plus size={16} />
-                        New session
+                        New chat
                       </button>
                     </div>
                     {data.sessions.length ? (
@@ -860,8 +1027,8 @@ export default function App() {
                     ) : (
                       <Empty
                         icon={<MessageSquare size={28} />}
-                        title="A conversation can change everything"
-                        body="Your sessions are saved locally, ready for you to pick up where you left off."
+                        title="No chats yet"
+                        body=""
                         action={
                           <button className="button" onClick={newSession}>
                             <Plus size={15} />
@@ -870,18 +1037,22 @@ export default function App() {
                         }
                       />
                     )}
-                    <ExternalChatsSection
-                      chats={data.externalChats || []}
-                      onOpen={openExternal}
-                      onRefresh={() => void refreshExternal()}
-                      busy={externalRefreshing}
-                      error={externalError}
-                    />
+                    {!remote && (
+                      <ExternalChatsSection
+                        chats={data.externalChats || []}
+                        onOpen={openExternal}
+                        onRefresh={() => void refreshExternal()}
+                        busy={externalRefreshing}
+                        error={externalError}
+                      />
+                    )}
                   </div>
                 )}
               </div>
               {page === "chat" && activityOpen && (
                 <aside
+                  id="session-context"
+                  aria-label="Session context"
                   className="activity-panel"
                   style={{ width: activityWidth }}
                 >
@@ -899,7 +1070,18 @@ export default function App() {
                         setActivityWidth((w) => Math.max(250, w - 10));
                     }}
                   />
+                  <button
+                    className="context-close icon-button"
+                    aria-label="Close context"
+                    onClick={() => setActivityOpen(false)}
+                  >
+                    <X size={16} />
+                  </button>
                   <Activity
+                    providerId={providerId}
+                    messages={messages}
+                    executionTarget={executionTarget}
+                    enabledSkills={enabledSkills}
                     data={data}
                     project={project}
                     session={session}
@@ -948,14 +1130,7 @@ export default function App() {
         <Modal
           title="Your approval is needed"
           subtitle={`Agent: ${data.sessions.find((s) => s.id === approval.sessionId)?.title || approval.sessionId}`}
-          close={() => {
-            if (!approvalBusy) {
-              setApprovalBusy(approval.id);
-              api("approval.resolve", { id: approval.id, approved: false })
-                .catch((e) => notify(String(e), true))
-                .finally(() => setApprovalBusy(""));
-            }
-          }}
+          close={() => void resolveApproval(false)}
           wide
         >
           <div className="form">
@@ -985,24 +1160,14 @@ export default function App() {
               <button
                 className="button"
                 disabled={!!approvalBusy}
-                onClick={() => {
-                  setApprovalBusy(approval.id);
-                  api("approval.resolve", { id: approval.id, approved: false })
-                    .catch((e) => notify(String(e), true))
-                    .finally(() => setApprovalBusy(""));
-                }}
+                onClick={() => void resolveApproval(false)}
               >
                 Deny
               </button>
               <button
                 className="button primary"
                 disabled={!!approvalBusy}
-                onClick={() => {
-                  setApprovalBusy(approval.id);
-                  api("approval.resolve", { id: approval.id, approved: true })
-                    .catch((e) => notify(String(e), true))
-                    .finally(() => setApprovalBusy(""));
-                }}
+                onClick={() => void resolveApproval(true)}
               >
                 {approvalBusy ? <Busy /> : <ShieldCheck size={15} />}Approve
                 once

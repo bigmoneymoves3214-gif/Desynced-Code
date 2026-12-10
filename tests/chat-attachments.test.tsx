@@ -43,7 +43,7 @@ it("reports pending and loaded attachments so navigation guards can preserve the
     notify: vi.fn(),
     onAttachmentsChange: changed,
   };
-  const view = render(<Chat {...props} />);
+  const view = render(<Chat {...props} openContext={() => {}} />);
   expect(changed).toHaveBeenLastCalledWith(0);
   let finish!: (text: string) => void;
   const file = new File(["fixture"], "driver-notes.txt", {

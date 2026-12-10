@@ -1,3 +1,4 @@
+import { copyText } from "../lib/clipboard";
 import { useEffect, useState } from "react";
 import { api, native } from "../lib/api";
 import { Network, ShieldCheck, Trash2, Copy } from "../lib/icons";
@@ -118,7 +119,7 @@ export function DispatchSettings({
                     className="button subtle"
                     aria-label="Copy Dispatch address"
                     onClick={() =>
-                      void navigator.clipboard.writeText(address).then(
+                      void copyText(address).then(
                         () => notify("Dispatch address copied."),
                         (e) => notify(String(e), true),
                       )

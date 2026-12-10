@@ -1,3 +1,4 @@
+import { Choice } from "./Choice";
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import type { Bootstrap, VmTarget } from "../lib/types";
@@ -265,14 +266,15 @@ export function WindowsVM({
           >
             <label>
               Hyper-V machine
-              <select
+              <Choice
+                aria-label="Hyper-V machine"
                 required
                 value={editing.vmId}
-                onChange={(e) => {
-                  const m = machines.find((x) => x.vmId === e.target.value);
+                onValueChange={(value) => {
+                  const m = machines.find((x) => x.vmId === value);
                   setEditing({
                     ...editing,
-                    vmId: e.target.value,
+                    vmId: value,
                     name: m?.name || editing.name,
                   });
                 }}
@@ -289,7 +291,7 @@ export function WindowsVM({
                     {m.name} · {m.state}
                   </option>
                 ))}
-              </select>
+              </Choice>
             </label>
             <label>
               Display name
@@ -344,7 +346,10 @@ export function WindowsVM({
               Allow driver lab experiments in this guest
             </label>
             <div className="modal-actions">
-              <button className="button primary" disabled={!!busy}>
+              <button
+                className="button primary"
+                disabled={!!busy || !editing.vmId}
+              >
                 {busy === "save" ? <Busy /> : <Check size={14} />}Save guest
               </button>
             </div>

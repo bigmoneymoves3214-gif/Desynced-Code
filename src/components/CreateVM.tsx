@@ -1,3 +1,4 @@
+import { Choice } from "./Choice";
 import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, chooseDirectory } from "../lib/api";
@@ -100,19 +101,20 @@ export function CreateVM({
         </label>
         <label>
           Windows source
-          <select
+          <Choice
+            aria-label="Windows source"
             value={config.sourceKind}
-            onChange={(e) =>
+            onValueChange={(value) =>
               setConfig({
                 ...config,
-                sourceKind: e.target.value,
+                sourceKind: value,
                 sourcePath: "",
               })
             }
           >
             <option value="iso">Install from ISO</option>
             <option value="vhdx">Clone prepared VHDX</option>
-          </select>
+          </Choice>
         </label>
         <label>
           {config.sourceKind === "iso" ? "Windows ISO" : "Detached VHDX image"}
@@ -168,9 +170,10 @@ export function CreateVM({
         </div>
         <label>
           Network
-          <select
+          <Choice
+            aria-label="Network"
             value={config.switchId}
-            onChange={(e) => setConfig({ ...config, switchId: e.target.value })}
+            onValueChange={(value) => setConfig({ ...config, switchId: value })}
           >
             <option value="">Disconnected</option>
             {switches.map((s) => (
@@ -178,7 +181,7 @@ export function CreateVM({
                 {s.name} · {s.type}
               </option>
             ))}
-          </select>
+          </Choice>
         </label>
         {(
           [

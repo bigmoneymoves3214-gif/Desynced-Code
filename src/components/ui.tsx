@@ -1,4 +1,5 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { X, LoaderCircle } from "../lib/icons";
 export function Mark({ small = false }: { small?: boolean }) {
   return (
@@ -22,13 +23,26 @@ export function Modal({
   close: () => void;
   wide?: boolean;
 }) {
+  const latestClose = useRef(close);
+  latestClose.current = close;
+  const dialog = useRef<HTMLElement>(null);
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") close();
+      if (
+        Array.from(document.querySelectorAll('[role="dialog"]')).at(-1) !==
+        dialog.current
+      )
+        return;
+      if (
+        e.defaultPrevented ||
+        document.querySelector("[data-radix-popper-content-wrapper]")
+      )
+        return;
+      if (e.key === "Escape") latestClose.current();
       if (e.key === "Tab") {
         const items = [
-          ...document.querySelectorAll<HTMLElement>(
+          ...dialog.current!.querySelectorAll<HTMLElement>(
             '[role="dialog"] button:not(:disabled), [role="dialog"] input, [role="dialog"] select, [role="dialog"] textarea',
           ),
         ];
@@ -44,17 +58,17 @@ export function Modal({
       }
     };
     document.addEventListener("keydown", key);
-    document
-      .querySelector<HTMLElement>(
-        '[role="dialog"] input, [role="dialog"] button',
-      )
-      ?.focus();
+    const initial =
+      dialog.current?.querySelector<HTMLElement>(
+        "input:not(:disabled):not([type=hidden]),textarea:not(:disabled)",
+      ) || dialog.current?.querySelector<HTMLElement>("button");
+    initial?.focus({ preventScroll: true });
     return () => {
       document.removeEventListener("keydown", key);
       before?.focus();
     };
-  }, [close]);
-  return (
+  }, []);
+  return createPortal(
     <div
       className="modal-scrim"
       onMouseDown={(e) => {
@@ -62,6 +76,7 @@ export function Modal({
       }}
     >
       <section
+        ref={dialog}
         className={`modal ${wide ? "wide" : ""}`}
         role="dialog"
         aria-modal="true"
@@ -82,7 +97,8 @@ export function Modal({
         </header>
         {children}
       </section>
-    </div>
+    </div>,
+    document.body,
   );
 }
 export function Empty({

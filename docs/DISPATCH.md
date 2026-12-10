@@ -1,6 +1,6 @@
 # Dispatch: use Desynced from your phone
 
-Dispatch hosts a small phone interface **on the computer running Desynced**. Prompts enter the same agent engine, project, conversation, approval queue and change history used by the desktop app. No cloud relay is included.
+Dispatch serves the desktop chat interface **from the computer running Desynced**. On a phone, open the sidebar to switch chats or tap Context under the composer to see the model, token usage and recent activity. Prompts enter the same agent engine, project, conversation, approval queue and change history used by the desktop app. No cloud relay is included.
 
 ## Connect
 

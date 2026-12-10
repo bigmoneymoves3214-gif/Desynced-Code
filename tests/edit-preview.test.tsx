@@ -34,7 +34,7 @@ const change = {
 };
 it("opens a file card into colored additions/removals and reviews the real snapshot", async () => {
   const refresh = vi.fn().mockResolvedValue(undefined);
-  const view = render(
+  render(
     <EditPreview
       change={change}
       disabled={false}
@@ -44,11 +44,11 @@ it("opens a file card into colored additions/removals and reviews the real snaps
   );
   fireEvent.click(screen.getByRole("button", { name: "Review src/main.ts" }));
   await waitFor(() =>
-    expect(view.container.querySelector(".diff-line.add")).toHaveTextContent(
+    expect(screen.getByRole("dialog").querySelector(".diff-line.add")).toHaveTextContent(
       "new",
     ),
   );
-  expect(view.container.querySelector(".diff-line.remove")).toHaveTextContent(
+  expect(screen.getByRole("dialog").querySelector(".diff-line.remove")).toHaveTextContent(
     "old",
   );
   fireEvent.click(screen.getByRole("button", { name: "Revert" }));

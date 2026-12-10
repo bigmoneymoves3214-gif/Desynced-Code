@@ -1,3 +1,4 @@
+import { copyText } from "../lib/clipboard";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Copy, Check } from "../lib/icons";
@@ -28,7 +29,8 @@ export function Markdown({ text }: { text: string }) {
   );
 }
 function CodeBlock({ children }: { children: React.ReactNode }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState(false),
+    [copyError, setCopyError] = useState("");
   const child = isValidElement(children)
     ? (children as ReactElement<{ className?: string; children?: string }>)
     : null;
@@ -44,13 +46,20 @@ function CodeBlock({ children }: { children: React.ReactNode }) {
           const text =
             e.currentTarget.parentElement?.querySelector("pre")?.textContent ||
             "";
-          await navigator.clipboard.writeText(text);
+          try {
+            await copyText(text);
+            setCopyError("");
+          } catch (e) {
+            setCopyError(String(e));
+            return;
+          }
           setCopied(true);
           setTimeout(() => setCopied(false), 1500);
         }}
       >
         {copied ? <Check size={14} /> : <Copy size={14} />}
       </button>
+      {copyError && <span role="alert">{copyError}</span>}
       <pre>
         {text ? (
           <code>

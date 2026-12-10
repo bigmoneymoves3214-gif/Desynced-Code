@@ -4,7 +4,7 @@ use axum::{
     extract::{DefaultBodyLimit, Path, Request, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
     middleware::{self, Next},
-    response::{Html, IntoResponse, Response},
+    response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
 };
@@ -43,7 +43,9 @@ struct Activity {
     previews: HashMap<String, String>,
     errors: HashMap<String, String>,
 }
+type WebAssets = Arc<dyn Fn(&str) -> Option<(String, Vec<u8>)> + Send + Sync>;
 pub struct Dispatch {
+    assets: WebAssets,
     engine: Arc<Engine>,
     upstream: EventSink,
     service: Mutex<Option<Service>>,
@@ -63,8 +65,9 @@ fn result(value: Result<Value>) -> Response {
     }
 }
 impl Dispatch {
-    pub fn new(engine: Arc<Engine>, upstream: EventSink) -> Arc<Self> {
+    pub fn new(engine: Arc<Engine>, upstream: EventSink, assets: WebAssets) -> Arc<Self> {
         Arc::new(Self {
+            assets,
             engine,
             upstream,
             service: Mutex::new(None),
@@ -204,38 +207,50 @@ impl Dispatch {
         }
         self.status()
     }
+    fn static_file(&self, folder: &str, name: &str) -> Response {
+        let extension = name.rsplit_once('.').map(|(_, ext)| ext);
+        if name.starts_with('.')
+            || !name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+            || !matches!(
+                (folder, extension),
+                ("assets", Some("js" | "css")) | ("brands", Some("svg"))
+            )
+        {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+        self.asset(&format!("{folder}/{name}"))
+    }
+    fn asset(&self, path: &str) -> Response {
+        match (self.assets)(path) {
+            Some((mime, bytes)) if path == "dispatch.html" || !mime.starts_with("text/html") => {
+                ([(header::CONTENT_TYPE, mime)], bytes).into_response()
+            }
+            _ => StatusCode::NOT_FOUND.into_response(),
+        }
+    }
     fn router(self: &Arc<Self>) -> Router {
         Router::new()
             .route(
                 "/",
-                get(|| async { Html(include_str!("../dispatch/index.html")) }),
+                get(|State(d): State<Arc<Self>>| async move { d.asset("dispatch.html") }),
             )
             .route(
-                "/logo.svg",
-                get(|| async {
-                    (
-                        [(header::CONTENT_TYPE, "image/svg+xml")],
-                        include_str!("../../public/desynced.svg"),
-                    )
-                }),
+                "/assets/{name}",
+                get(
+                    |State(d): State<Arc<Self>>, Path(name): Path<String>| async move {
+                        d.static_file("assets", &name)
+                    },
+                ),
             )
             .route(
-                "/app.js",
-                get(|| async {
-                    (
-                        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
-                        include_str!("../dispatch/app.js"),
-                    )
-                }),
-            )
-            .route(
-                "/app.css",
-                get(|| async {
-                    (
-                        [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
-                        include_str!("../dispatch/app.css"),
-                    )
-                }),
+                "/brands/{name}",
+                get(
+                    |State(d): State<Arc<Self>>, Path(name): Path<String>| async move {
+                        d.static_file("brands", &name)
+                    },
+                ),
             )
             .route("/api/pair", post(pair))
             .route("/api/state", get(state))
@@ -346,7 +361,7 @@ async fn guard(State(d): State<Arc<Dispatch>>, req: Request, next: Next) -> Resp
     };
     let mut response = next.run(req).await;
     let headers = response.headers_mut();
-    for (key,value) in [("cache-control","no-store"),("x-content-type-options","nosniff"),("referrer-policy","no-referrer"),("content-security-policy","default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")] {
+    for (key,value) in [("cache-control","no-store"),("x-content-type-options","nosniff"),("referrer-policy","no-referrer"),("content-security-policy","default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")] {
         headers.insert(axum::http::HeaderName::from_static(key),HeaderValue::from_static(value));
     }
     response
@@ -424,7 +439,7 @@ async fn state(State(d): State<Arc<Dispatch>>) -> Response {
             .store
             .list::<ProviderConfig>("provider")?
             .iter()
-            .map(|p| json!({"id":p.id,"name":p.name,"model":p.model}))
+            .map(|p| json!({"id":p.id,"name":p.name,"kind":p.kind,"model":p.model,"contextWindow":p.capabilities.context_window}))
             .collect::<Vec<_>>();
         Ok(
             json!({"projects":projects,"providers":providers,"sessions":d.engine.store.list::<Session>("session")?,"permissionMode":d.engine.store.get::<String>("setting","permissionMode").unwrap_or("ask".into())}),
@@ -500,7 +515,7 @@ async fn chat(State(d): State<Arc<Dispatch>>, Path(id): Path<String>) -> Respons
             .collect::<Vec<_>>();
         // Avoid sending screenshot payloads, tool arguments or provider internals in the transcript.
         Ok(
-            json!({"session":s,"messages":transcript,"preview":preview,"error":error,"approvals":approvals,"changes":changes}),
+            json!({"session":s,"messages":transcript,"activity":d.engine.store.dispatch_activity(&id)?,"preview":preview,"error":error,"approvals":approvals,"changes":changes}),
         )
     })())
 }
@@ -564,7 +579,14 @@ mod tests {
     async fn setup() -> (tempfile::TempDir, Arc<Dispatch>, String) {
         let dir = tempfile::tempdir().unwrap();
         let store = Arc::new(Store::open(&dir.path().join("test.db")).unwrap());
-        let d = Dispatch::new(Arc::new(Engine::new(store)), Arc::new(|_| {}));
+        let d = Dispatch::new(
+            Arc::new(Engine::new(store)),
+            Arc::new(|_| {}),
+            Arc::new(|path| {
+                (path == "dispatch.html")
+                    .then(|| ("text/html".into(), b"<html data-dispatch>".to_vec()))
+            }),
+        );
         let status = d.enable(0).await.unwrap();
         let url = format!("http://127.0.0.1:{}", status["port"]);
         (dir, d, url)
@@ -788,6 +810,7 @@ mod tests {
         let session: Session = response.json().await.unwrap();
         for i in 0..75 {
             let mut message = Message::new(&session.id, "user", format!("phone message {i}"));
+            message.usage.input_tokens = i;
             message.images.push(ImageAttachment {
                 mime_type: "image/jpeg".into(),
                 data: "private screenshot fixture".into(),
@@ -796,6 +819,7 @@ mod tests {
             });
             store.put("message", &message.id, &message).unwrap();
         }
+        store.audit(&AgentEvent { session_id: session.id.clone(), kind:"toolStart".into(), data:json!({"name":"read_file","arguments":{"content":"private argument fixture"}}), created_at:now() }).unwrap();
         let unrelated = Message::new("another-chat", "user", "other project context".into());
         store.put("message", &unrelated.id, &unrelated).unwrap();
         let change = Change {
@@ -836,6 +860,9 @@ mod tests {
         assert_eq!(data["messages"].as_array().unwrap().len(), 60);
         assert_eq!(data["messages"][0]["content"], "phone message 15");
         assert_eq!(data["messages"][59]["content"], "phone message 74");
+        assert_eq!(data["messages"][59]["usage"]["inputTokens"], 74);
+        assert_eq!(data["activity"][0]["data"], json!({"name":"read_file"}));
+        assert!(!data.to_string().contains("private argument fixture"));
         assert!(!data.to_string().contains("private screenshot fixture"));
         assert!(!data.to_string().contains("other project context"));
         let result = client

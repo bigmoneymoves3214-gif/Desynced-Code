@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "identifier": "dev.desynced.agent",
   "build": {
-    "beforeDevCommand": "npm run prepare:mcp && npm run dev",
+    "beforeDevCommand": "npm run prepare:mcp && npm run build && npm run dev",
     "devUrl": "http://localhost:1420",
     "beforeBuildCommand": "npm run prepare:mcp && npm run build",
     "frontendDist": "../dist"
@@ -17,7 +17,7 @@
         "height": 960,
         "minWidth": 900,
         "minHeight": 640,
-        "backgroundColor": "#0b0b0d",
+        "backgroundColor": "#181818",
         "titleBarStyle": "Overlay",
         "hiddenTitle": true
       }

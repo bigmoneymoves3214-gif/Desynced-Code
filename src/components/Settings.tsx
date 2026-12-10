@@ -5,6 +5,7 @@ import { useState } from "react";
 import {
   Plus,
   KeyRound,
+  ChevronRight,
   Check,
   ShieldCheck,
   Trash2,
@@ -107,58 +108,27 @@ export function Settings({ data, refresh, notify }: Props) {
                 Add provider
               </button>
             </div>
-            <div className="provider-grid">
-              {providerPresets.map((p) => {
-                const configs = data.providers.filter(
-                  (x) => x.config.kind === p.kind,
-                );
-                return (
-                  <article className="provider-card" key={p.kind}>
-                    <div className="provider-card-top">
-                      <span className={`provider-logo ${p.kind}`}>
-                        <ProviderIcon kind={p.kind} />
-                      </span>
-                      {configs.some((x) => x.hasKey) ? (
-                        <Badge tone="green">Configured</Badge>
-                      ) : (
-                        <Badge>Not connected</Badge>
-                      )}
-                    </div>
-                    <h3>{p.name}</h3>
-                    <p>{p.hint}</p>
-                    {configs.map(({ config, hasKey }) => (
-                      <button
-                        key={config.id}
-                        className="provider-connection"
-                        onClick={() => edit(config)}
-                      >
-                        <span>
-                          {config.name}
-                          <small>{config.model}</small>
-                        </span>
-                        {hasKey ? (
-                          <KeyRound size={14} />
-                        ) : (
-                          <CircleHelp size={14} />
-                        )}
-                      </button>
-                    ))}
-                    <button
-                      className="button subtle full"
-                      onClick={() => edit(newProvider(p.kind))}
-                    >
-                      <Plus size={14} />
-                      Configure{" "}
-                      {p.name === "Custom endpoint" ? "endpoint" : p.name}
-                    </button>
-                  </article>
-                );
-              })}
-            </div>
-            <div className="settings-footnote">
-              <SlidersHorizontal size={16} />
-              Capabilities and pricing are model-specific. Configure them
-              explicitly; estimates are not provider charges.
+            <div className="connection-list">
+              {data.providers.map(({ config, hasKey }) => (
+                <button
+                  key={config.id}
+                  className="connection-row"
+                  onClick={() => edit(config)}
+                >
+                  <ProviderIcon kind={config.kind} />
+                  <span>
+                    <strong>{config.name}</strong>
+                    <small>{config.model || "Choose a model"}</small>
+                  </span>
+                  <small>{hasKey ? "Configured" : "API key needed"}</small>
+                  <ChevronRight size={15} />
+                </button>
+              ))}
+              {!data.providers.length && (
+                <p className="muted">
+                  Add your first provider to send a message.
+                </p>
+              )}
             </div>
           </>
         )}
@@ -244,22 +214,10 @@ export function Settings({ data, refresh, notify }: Props) {
                 <p>Theme and panel layout.</p>
               </div>
             </div>
-            <div className="appearance-preview">
-              <div className="preview-sidebar" />
-              <div>
-                <i />
-                <i />
-                <i />
-                <b />
-              </div>
-            </div>
             <div className="setting-row">
               <div>
                 <strong>Desynced dark</strong>
-                <p>
-                  Near-black canvas. Ember red accents. Native system
-                  typography.
-                </p>
+                <p>System type with neutral surfaces.</p>
               </div>
               <Badge tone="green">
                 <Check size={12} />
@@ -277,7 +235,6 @@ export function Settings({ data, refresh, notify }: Props) {
             <div className="page-heading">
               <div>
                 <h1>Keyboard shortcuts</h1>
-                <p>Keep your hands in the flow.</p>
               </div>
             </div>
             {[
@@ -352,11 +309,7 @@ export function Settings({ data, refresh, notify }: Props) {
         )}
       </div>
       {adding && (
-        <Modal
-          title="Add a model provider"
-          subtitle="Every model is replaceable. Your workspace is independent."
-          close={() => setAdding(false)}
-        >
+        <Modal title="Add a model provider" close={() => setAdding(false)}>
           <div className="provider-pick">
             {providerPresets.map((p) => (
               <button key={p.kind} onClick={() => edit(newProvider(p.kind))}>

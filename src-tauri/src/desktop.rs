@@ -160,10 +160,16 @@ pub fn run() {
                 .map_err(std::io::Error::other)?;
             let engine = Arc::new(Engine::new(store));
             let event_handle = app.handle().clone();
+            let assets = app.asset_resolver();
             let phone = crate::dispatch::Dispatch::new(
                 engine.clone(),
                 Arc::new(move |event| {
                     let _ = event_handle.emit("agent-event", &event);
+                }),
+                Arc::new(move |path| {
+                    assets
+                        .get(path.to_owned())
+                        .map(|asset| (asset.mime_type, asset.bytes))
                 }),
             );
             let external_store = engine.store.clone();

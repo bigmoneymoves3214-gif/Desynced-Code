@@ -100,7 +100,7 @@ it("keeps external chats in a distinct compact section with real source icons", 
   const { container } = render(
     <ExternalChatSidebar chats={chats} onOpen={onOpen} onViewAll={onViewAll} />,
   );
-  expect(screen.getByText("FROM OTHER APPS")).toBeInTheDocument();
+  expect(screen.getByText("From other apps")).toBeInTheDocument();
   expect(screen.queryByText("Thread 0")).not.toBeInTheDocument();
   expect(screen.getByText("Thread 9")).toBeInTheDocument();
   expect(container.querySelector('img[src="/brands/openai.svg"]')).toBeTruthy();
@@ -146,16 +146,18 @@ it("previews offline text safely and copies only after explicit continuation", a
     throw Error("Unexpected action");
   });
   const p = props();
-  const { container } = render(<ExternalChatDialog {...p} />);
+  render(<ExternalChatDialog {...p} />);
   expect(
     await screen.findByText('<img src=x onerror="alert(1)">'),
   ).toBeInTheDocument();
-  expect(container.querySelector(".external-transcript img")).toBeNull();
-  expect(screen.getByLabelText("Project for copied chat")).toHaveValue(
-    "matching",
+  expect(
+    screen.getByRole("dialog").querySelector(".external-transcript img"),
+  ).toBeNull();
+  expect(screen.getByLabelText("Project for copied chat")).toHaveTextContent(
+    "Driver project",
   );
-  expect(screen.getByLabelText("Provider for copied chat")).toHaveValue(
-    "provider",
+  expect(screen.getByLabelText("Provider for copied chat")).toHaveTextContent(
+    "Configured model",
   );
   expect(api).toHaveBeenCalledWith("external.preview", { id: "external-1" });
   expect(
@@ -268,8 +270,10 @@ it("keeps select focus across dialog updates and calls the latest close callback
   await screen.findByText("Original conversation");
   const project = screen.getByLabelText("Project for copied chat");
   project.focus();
-  fireEvent.change(project, { target: { value: "wrong" } });
-  expect(project).toHaveFocus();
+  fireEvent.keyDown(project, { key: "ArrowDown" });
+  fireEvent.click(await screen.findByRole("option", { name: "Other project" }));
+  await waitFor(() => expect(project).toHaveFocus());
+  expect(project).toHaveTextContent("Other project");
   const latestClose = vi.fn();
   view.rerender(<ExternalChatDialog {...p} close={latestClose} />);
   expect(project).toHaveFocus();
