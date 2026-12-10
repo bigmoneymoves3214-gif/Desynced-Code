@@ -4150,6 +4150,50 @@ pre {
 .inline-edit-card .diff-stats {
   flex-shrink: 0;
 }
+.inline-edit,
+.inline-edit-detail {
+  min-width: 0;
+}
+.inline-edit-card > svg {
+  flex-shrink: 0;
+}
+.inline-edit-chevron {
+  transition: transform 150ms ease;
+}
+.inline-edit-card[aria-expanded="true"] .inline-edit-chevron {
+  transform: rotate(90deg);
+}
+.inline-edit-detail {
+  padding: 0 14px 12px;
+}
+.inline-edit-detail .inline-diff-toolbar {
+  margin-bottom: 8px;
+}
+.inline-diff-card {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+.inline-diff-card .unified-diff,
+.inline-diff-card .split-diff {
+  max-height: min(420px, 55vh);
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+.inline-diff-card .unified-diff:focus-visible,
+.inline-diff-card .split-diff:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.inline-diff-card .split-label,
+.inline-diff-card footer {
+  background: transparent;
+}
+.inline-diff-card footer {
+  justify-content: flex-end;
+  border: 0;
+  padding: 8px 0 0;
+}
 .inline-diff-toolbar {
   margin: 0 0 16px auto;
   width: max-content;

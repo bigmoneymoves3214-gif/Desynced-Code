@@ -32,7 +32,7 @@ const change = {
   status: "pending",
   createdAt: 1,
 };
-it("opens a file card into colored additions/removals and reviews the real snapshot", async () => {
+it("expands a file row inline into colored additions/removals and reviews the real snapshot", async () => {
   const refresh = vi.fn().mockResolvedValue(undefined);
   render(
     <EditPreview
@@ -44,13 +44,21 @@ it("opens a file card into colored additions/removals and reviews the real snaps
   );
   fireEvent.click(screen.getByRole("button", { name: "Review src/main.ts" }));
   await waitFor(() =>
-    expect(screen.getByRole("dialog").querySelector(".diff-line.add")).toHaveTextContent(
-      "new",
-    ),
+    expect(
+      screen
+        .getByRole("region", { name: "Diff for src/main.ts" })
+        .querySelector(".diff-line.add"),
+    ).toHaveTextContent("new"),
   );
-  expect(screen.getByRole("dialog").querySelector(".diff-line.remove")).toHaveTextContent(
-    "old",
-  );
+  expect(
+    screen
+      .getByRole("region", { name: "Diff for src/main.ts" })
+      .querySelector(".diff-line.remove"),
+  ).toHaveTextContent("old");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: "Review src/main.ts" }),
+  ).toHaveAttribute("aria-expanded", "true");
   fireEvent.click(screen.getByRole("button", { name: "Revert" }));
   await waitFor(() =>
     expect(api).toHaveBeenCalledWith("change.review", {
@@ -71,4 +79,36 @@ it("blocks restoring a snapshot while the agent is still running", async () => {
   );
   fireEvent.click(screen.getByRole("button", { name: "Review src/main.ts" }));
   expect(screen.getByRole("button", { name: "Revert" })).toBeDisabled();
+});
+
+it("collapses and reopens the same inline diff, retaining its selected view", async () => {
+  render(
+    <EditPreview
+      change={change}
+      disabled={false}
+      refresh={vi.fn()}
+      notify={() => {}}
+    />,
+  );
+  const toggle = screen.getByRole("button", { name: "Review src/main.ts" });
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByRole("region")).not.toBeInTheDocument();
+  fireEvent.click(toggle);
+  const region = screen.getByRole("region", { name: "Changes to src/main.ts" });
+  expect(toggle.getAttribute("aria-controls")).toBe(region.id);
+  fireEvent.click(screen.getByRole("button", { name: "Split" }));
+  expect(
+    screen.getByRole("region", { name: "Split diff for src/main.ts" }),
+  ).toHaveTextContent("old");
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByRole("region")).not.toBeInTheDocument();
+  fireEvent.click(toggle);
+  expect(screen.getByRole("button", { name: "Split" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await waitFor(() =>
+    expect(api).toHaveBeenCalledWith("change.diff", { id: change.id }),
+  );
 });

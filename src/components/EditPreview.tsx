@@ -1,10 +1,9 @@
 import { remote } from "../lib/dispatch";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { api } from "../lib/api";
 import { diffStats } from "../lib/diff";
 import type { Change } from "../lib/types";
 import { FileCode2, ChevronRight, Columns2, AlignLeft } from "../lib/icons";
-import { Modal } from "./ui";
 import { DiffCard } from "./Changes";
 export function EditPreview({
   change,
@@ -17,6 +16,7 @@ export function EditPreview({
   refresh: () => Promise<void>;
   notify: (s: string, error?: boolean) => void;
 }) {
+  const panelId = useId();
   const [open, setOpen] = useState(false),
     [split, setSplit] = useState(false),
     [diff, setDiff] = useState(""),
@@ -42,10 +42,12 @@ export function EditPreview({
         ? "Deleted"
         : "Edited";
   return (
-    <>
+    <div className="inline-edit">
       <button
         className="inline-edit-card"
-        onClick={() => setOpen(true)}
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+        aria-controls={open ? panelId : undefined}
         aria-label={`Review ${change.path}`}
       >
         <FileCode2 size={17} />
@@ -62,19 +64,19 @@ export function EditPreview({
             <i>−{stats.deletions}</i>
           </span>
         )}
-        <ChevronRight size={14} />
+        <ChevronRight size={14} className="inline-edit-chevron" />
       </button>
       {open && (
-        <Modal
-          title={change.path}
-          subtitle={`${kind} by Desynced`}
-          wide
-          close={() => setOpen(false)}
+        <section
+          id={panelId}
+          className="inline-edit-detail"
+          aria-label={`Changes to ${change.path}`}
         >
           {!remote && (
             <div className="inline-diff-toolbar segmented">
               <button
                 className={!split ? "selected" : ""}
+                aria-pressed={!split}
                 onClick={() => setSplit(false)}
               >
                 <AlignLeft size={14} />
@@ -82,6 +84,7 @@ export function EditPreview({
               </button>
               <button
                 className={split ? "selected" : ""}
+                aria-pressed={split}
                 onClick={() => setSplit(true)}
               >
                 <Columns2 size={14} />
@@ -90,6 +93,7 @@ export function EditPreview({
             </div>
           )}
           <DiffCard
+            embedded
             change={change}
             split={split}
             agent="Desynced"
@@ -108,8 +112,8 @@ export function EditPreview({
               }
             }}
           />
-        </Modal>
+        </section>
       )}
-    </>
+    </div>
   );
 }

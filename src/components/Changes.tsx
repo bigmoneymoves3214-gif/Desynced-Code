@@ -142,6 +142,7 @@ export function DiffCard({
   busy,
   disabled,
   initialExpanded = true,
+  embedded = false,
 }: {
   change: Change;
   split: boolean;
@@ -150,6 +151,7 @@ export function DiffCard({
   busy: boolean;
   disabled: boolean;
   initialExpanded?: boolean;
+  embedded?: boolean;
 }) {
   const [diff, setDiff] = useState(""),
     [expanded, setExpanded] = useState(initialExpanded),
@@ -170,28 +172,37 @@ export function DiffCard({
   const stats = diffStats(diff),
     lines = parseDiff(diff);
   return (
-    <article className="diff-card">
-      <header>
-        <button
-          className="diff-filename"
-          onClick={() => setExpanded(!expanded)}
-        >
-          <ChevronDown size={14} className={expanded ? "" : "rotated"} />
-          <FileCode2 size={16} />
-          {change.path}
-        </button>
-        <span className="diff-stats">
-          <b>+{stats.additions}</b>
-          <i>−{stats.deletions}</i>
-        </span>
-        <Badge>{change.status}</Badge>
-      </header>
-      {expanded && (
+    <article className={`diff-card${embedded ? " inline-diff-card" : ""}`}>
+      {!embedded && (
+        <header>
+          <button
+            className="diff-filename"
+            onClick={() => setExpanded(!expanded)}
+          >
+            <ChevronDown size={14} className={expanded ? "" : "rotated"} />
+            <FileCode2 size={16} />
+            {change.path}
+          </button>
+          <span className="diff-stats">
+            <b>+{stats.additions}</b>
+            <i>−{stats.deletions}</i>
+          </span>
+          <Badge>{change.status}</Badge>
+        </header>
+      )}
+      {(embedded || expanded) && (
         <>
           {error ? (
             <p className="error-inline">{error}</p>
           ) : split ? (
-            <div className="split-diff">
+            <div
+              className="split-diff"
+              tabIndex={embedded ? 0 : undefined}
+              role={embedded ? "region" : undefined}
+              aria-label={
+                embedded ? `Split diff for ${change.path}` : undefined
+              }
+            >
               <div>
                 <div className="split-label">Original</div>
                 <pre>
@@ -216,7 +227,12 @@ export function DiffCard({
               </div>
             </div>
           ) : (
-            <div className="unified-diff">
+            <div
+              className="unified-diff"
+              tabIndex={embedded ? 0 : undefined}
+              role={embedded ? "region" : undefined}
+              aria-label={embedded ? `Diff for ${change.path}` : undefined}
+            >
               {lines.map((l, i) => (
                 <div key={i} className={`diff-line ${l.type}`}>
                   <span>{l.oldLine}</span>
@@ -234,28 +250,30 @@ export function DiffCard({
               ))}
             </div>
           )}
-          <footer>
-            <span>By {agent}</span>
-            {!remote && change.status === "pending" && (
-              <div>
-                <button
-                  className="button subtle"
-                  disabled={busy || disabled}
-                  onClick={() => review(false)}
-                >
-                  <RotateCcw size={14} />
-                  Revert
-                </button>
-                <button
-                  className="button accept"
-                  disabled={busy || disabled}
-                  onClick={() => review(true)}
-                >
-                  {busy ? <Busy /> : <Check size={14} />}Accept change
-                </button>
-              </div>
-            )}
-          </footer>
+          {(!embedded || (!remote && change.status === "pending")) && (
+            <footer>
+              {!embedded && <span>By {agent}</span>}
+              {!remote && change.status === "pending" && (
+                <div>
+                  <button
+                    className="button subtle"
+                    disabled={busy || disabled}
+                    onClick={() => review(false)}
+                  >
+                    <RotateCcw size={14} />
+                    Revert
+                  </button>
+                  <button
+                    className="button accept"
+                    disabled={busy || disabled}
+                    onClick={() => review(true)}
+                  >
+                    {busy ? <Busy /> : <Check size={14} />}Accept change
+                  </button>
+                </div>
+              )}
+            </footer>
+          )}
         </>
       )}
     </article>
