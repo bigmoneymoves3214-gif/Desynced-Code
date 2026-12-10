@@ -311,7 +311,7 @@ export function registerTools(server: McpServer, client: UcClient, cfg: Config):
     {
       title: 'Download an UnknownCheats file',
       description:
-        'Downloads an attachment or downloads.php file to the local download directory and returns its path, size, hashes and safety warnings. Most attachments need a logged-in session. ZIP attachments are unpacked automatically. Use uc_read_download to list or read the saved files.',
+        'Downloads an attachment or downloads.php file to the local download directory and returns its path, size, hashes and safety warnings. Downloads are queued with a 21-second cooldown; site cooldown replies are waited out and retried up to twice. Do not call login for a cooldown. Most attachments need a logged-in session. ZIP attachments are unpacked automatically. Server filenames are preserved; read logs as text, not hex. Use uc_read_download to list or read the saved files.',
       inputSchema: {
         target: z
           .string()
@@ -322,10 +322,11 @@ export function registerTools(server: McpServer, client: UcClient, cfg: Config):
       },
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
-    async (args) => {
+    async (args, extra) => {
       try {
         const result = await client.download(args.target, {
           filename: args.filename,
+          signal: extra.signal,
           maxBytes: args.max_mb ? Math.round(args.max_mb * 1024 * 1024) : undefined,
         });
         return ok(formatDownload(result));

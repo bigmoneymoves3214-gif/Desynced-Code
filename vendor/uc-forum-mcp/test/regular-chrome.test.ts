@@ -4,6 +4,8 @@ import { createServer } from '../src/server.js';
 import { projectZip } from './fixtures/archive.js';
 import { readDownload } from '../src/site/download-contents.js';
 import test from 'node:test';
+import { DownloadQueue } from '../src/net/download-queue.js';
+import { DownloadCooldownError } from '../src/errors.js';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -56,6 +58,9 @@ test(
     let connectionCount = 0;
     let listingReads = 0;
     let signedDownloads = 0;
+    let transferState = 'zip';
+    let downloadClock = 0;
+    const downloadWaits: number[] = [];
     await context.route('**/*', (route) => {
       const url = new URL(route.request().url());
       if (url.hostname !== 'www.unknowncheats.me') return route.abort();
@@ -64,6 +69,11 @@ test(
           assert.equal(url.searchParams.get('do'), 'file');
           assert.equal(url.searchParams.get('actionhash'), `fixture-${listingReads}`);
           signedDownloads++;
+          if (transferState === 'cooldown') {
+            transferState = 'zip';
+            return route.fulfill({ contentType: 'text/html', body: '<h1>Slow Down!</h1><p>You must wait 11 seconds before you may download another file.</p>' });
+          }
+          if (transferState === 'log') return route.fulfill({ contentType: 'text/plain', headers: { 'content-disposition': 'attachment; filename="trace.log"' }, body: '[info] readable log\n' });
           return route.fulfill({ contentType: 'application/zip', body: projectZip });
         }
         if (url.searchParams.get('do') === 'file') {
@@ -123,6 +133,7 @@ test(
         UC_REQUEST_DELAY_MS: '0',
         UC_BROWSER: 'off',
       }),
+      new DownloadQueue(0, () => downloadClock, async ms => { downloadWaits.push(ms); downloadClock += ms; }),
     );
     t.after(async () => {
       await client.close();
@@ -185,6 +196,23 @@ test(
     }
     assert.equal(signedDownloads, 4);
     assert.equal(listingReads, 4, 'every download resolves a fresh session-bound hash');
+    const chrome = (client as unknown as { chrome: { download: (...args: any[]) => Promise<unknown> } }).chrome;
+    transferState = 'cooldown';
+    // Check actual Chrome HTML-response decoding without sleeping in this fixture.
+    await assert.rejects(chrome.download('https://www.unknowncheats.me/forum/downloads.php?do=file&id=77&act=down&actionhash=fixture-4', path.join(dir, 'not-saved'), 1024), (e: unknown) => e instanceof DownloadCooldownError && e.retryAfterMs === 11_000);
+    transferState = 'cooldown';
+    const beforeRetry = listingReads;
+    const recovered = await client.download('file:77');
+    assert.equal(recovered.contents.files.length, 3);
+    assert.equal(listingReads, beforeRetry + 2, 'cooldown retry refreshes the signed button');
+    assert.deepEqual(downloadWaits, [12_000], 'waits the advertised 11 seconds plus a margin');
+    transferState = 'log';
+    const logFile = await client.download('file:77');
+    assert.equal(logFile.filename, 'trace.log');
+    assert.equal(logFile.category, 'document');
+    assert.match(await readDownload(client.cfg.downloadDir, logFile.downloadId, 'trace.log'), /readable log/);
+    transferState = 'zip';
+
     assert.equal(attachment.contents.files.length, 3);
     assert.match(
       await readDownload(

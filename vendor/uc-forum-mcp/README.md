@@ -138,6 +138,8 @@ The index lives in `~/.uc-mcp/index/threads.jsonl`.
 
 ## Downloads
 
+Downloads are serialized and spaced by at least 21 seconds. The server’s download cooldown response is honored (with a one-second margin) and retried at most twice, resolving a fresh signed button on each attempt. This does not retry login/verification failures. Server-provided filenames are kept after sanitization; use text mode for logs, even when older saved files have `.bin` names.
+
 Both thread attachments and Downloads-section files are supported. Use `file:53884` or the listing URL for Downloads files, and `attachment:<id>` for thread attachments. Download buttons using `do=file&act=down&actionhash=…` are supported; a fresh link is resolved in the current Chrome session so expired pasted hashes are not reused.
 
 - Files go to `~/.uc-mcp/downloads/` (override with `UC_MCP_DOWNLOAD_DIR`), mode `0600`, written to a `.part`

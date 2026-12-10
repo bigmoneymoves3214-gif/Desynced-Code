@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { DownloadQueue } from '../src/net/download-queue.js';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
@@ -32,7 +33,7 @@ function largeZip() {
 
 test('streams a 65 MiB Downloads ZIP, extracts it, and reads beyond the old file limit', async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'uc-large-'));
-  const client = new UcClient(loadConfig({ UC_MCP_DATA_DIR: dir, UC_CONNECTOR: 'separate', UC_BROWSER: 'off', UC_REQUEST_DELAY_MS: '0' }));
+  const client = new UcClient(loadConfig({ UC_MCP_DATA_DIR: dir, UC_CONNECTOR: 'separate', UC_BROWSER: 'off', UC_REQUEST_DELAY_MS: '0' }), new DownloadQueue(0));
   t.after(async () => { await client.close(); await rm(dir, { recursive: true, force: true }); });
   await client.init();
   const zip = largeZip();

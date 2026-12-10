@@ -1,3 +1,4 @@
+import { downloadFailure } from './download-response.js';
 import { createWriteStream } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import type { Browser, Page } from 'playwright';
@@ -333,33 +334,46 @@ export class RegularChrome {
             credentials: 'same-origin',
             signal: AbortSignal.timeout(600000),
           });
-          if (
-            response.status !== 200 ||
-            !response.body ||
-            /text\/html/i.test(response.headers.get('content-type') || '')
-          ) {
-            await response.body?.cancel();
-            throw Error(
-              response.status === 200
-                ? 'The forum returned a web page instead of an attachment. Check the file listing in Chrome.'
-                : 'The forum returned HTTP ' + response.status + ' for this attachment. Check the file listing in Chrome.',
-            );
+          const metadata = {
+            status: response.status,
+            contentType: response.headers.get('content-type') || '',
+            contentDisposition: response.headers.get('content-disposition') || '',
+            retryAfter: response.headers.get('retry-after'),
+          };
+          if (response.status !== 200 || !response.body || /(?:text\/html|application\/xhtml\+xml)/i.test(metadata.contentType)) {
+            const body = response.body?.getReader();
+            const decoder = new TextDecoder();
+            let html = '';
+            let bytes = 0;
+            try {
+              while (body && bytes < 64 * 1024) {
+                const { done, value } = await body.read();
+                if (done) break;
+                const part = value.subarray(0, 64 * 1024 - bytes);
+                bytes += part.length;
+                html += decoder.decode(part, { stream: true });
+              }
+              html += decoder.decode();
+            } finally { await body?.cancel(); }
+            return { ...metadata, reader: null, html };
           }
           if (Number(response.headers.get('content-length')) > maxBytes) {
             await response.body.cancel();
             throw Error(`File exceeds the configured download limit of ${Math.round(maxBytes / 1024 / 1024)} MiB.`);
           }
-          return response.body.getReader({ mode: 'byob' });
+          return { ...metadata, reader: response.body!.getReader({ mode: 'byob' }), html: '' };
         },
         { url, maxBytes, origin: new URL(FORUM_BASE).origin },
       );
       try {
+        const metadata = await reader.evaluate(({ reader: stream, ...meta }) => ({ ...meta, accepted: stream !== null }));
+        if (!metadata.accepted) throw downloadFailure(metadata.status, metadata.html, metadata.retryAfter);
         let bytes = 0;
         await pipeline(
           async function* () {
             for (;;) {
-              const encoded = await reader.evaluate(async (stream) => {
-                const { done, value } = await stream.read(
+              const encoded = await reader.evaluate(async ({ reader: stream }) => {
+                const { done, value } = await stream!.read(
                   new Uint8Array(64 * 1024),
                 );
                 if (done) return null;
@@ -381,8 +395,9 @@ export class RegularChrome {
           },
           createWriteStream(destination, { flags: 'wx', mode: 0o600 }),
         );
+        return { contentType: metadata.contentType, contentDisposition: metadata.contentDisposition };
       } finally {
-        await reader.evaluate((stream) => stream.cancel()).catch(() => {});
+        await reader.evaluate(({ reader: stream }) => stream?.cancel()).catch(() => {});
         await reader.dispose();
       }
     }, false);

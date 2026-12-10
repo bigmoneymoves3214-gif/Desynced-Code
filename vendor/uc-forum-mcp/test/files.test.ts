@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyFile, formatBytes, sanitizeFilename, sniffType } from '../src/site/files.js';
+import { classifyFile, filenameFromDisposition, formatBytes, sanitizeFilename, sniffType } from '../src/site/files.js';
 
 test('sanitises hostile filenames', () => {
   assert.equal(sanitizeFilename('../../etc/passwd'), 'passwd');
@@ -42,3 +42,10 @@ test('formats byte sizes', () => {
   assert.equal(formatBytes(5 * 1024 * 1024), '5.0 MB');
 });
 
+
+test('preserves safe server filenames including encoded UTF-8 names', () => {
+  assert.equal(filenameFromDisposition('attachment; filename="trace.log"'), 'trace.log');
+  assert.equal(filenameFromDisposition("attachment; filename*=UTF-8''trace%20output.log"), 'trace output.log');
+  assert.equal(filenameFromDisposition('attachment; filename="../../trace.log"'), 'trace.log');
+  assert.equal(filenameFromDisposition('inline'), undefined);
+});

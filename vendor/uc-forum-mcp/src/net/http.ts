@@ -1,3 +1,5 @@
+import { downloadFailure } from './download-response.js';
+import { DownloadCooldownError } from '../errors.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, open, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
@@ -258,6 +260,8 @@ export class HttpClient {
       const contentType = response.headers.get('content-type') ?? '';
       if (contentType.includes('text/html')) {
         const preview = await response.text().catch(() => '');
+        const failure = downloadFailure(response.status, preview, response.headers.get('retry-after'));
+        if (failure instanceof DownloadCooldownError) throw failure;
         if (looksLikeChallenge(response.status, response.headers, preview)) {
           throw new CloudflareError(
             'Cloudflare blocked the file download.',
@@ -274,6 +278,7 @@ export class HttpClient {
           `The server returned an HTML page instead of a file (HTTP ${response.status}). The attachment may need a logged-in session.`,
         );
       }
+      if (response.status === 429) throw downloadFailure(429, '', response.headers.get('retry-after'));
       if (response.status !== 200) {
         const suffix = response.status === 403 ? ' (login or permission required)' : '';
         throw new UcError(`Download failed with HTTP ${response.status}${suffix}.`);

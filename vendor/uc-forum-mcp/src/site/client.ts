@@ -1,6 +1,7 @@
 import { createReadStream } from 'node:fs';
 import { indexDownload, portablePath, type Contents } from './download-contents.js';
 import { load } from 'cheerio';
+import { DownloadQueue } from '../net/download-queue.js';
 import { RegularChrome, isAttachmentURL, isDownloadListing } from '../net/regular-chrome.js';
 import {detectLogin} from '../net/login.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -9,6 +10,7 @@ import path from 'node:path';
 import type { Config } from '../config.js';
 import {
   BrowserUnavailableError,
+  DownloadCooldownError,
   LoginRequiredError,
   NotFoundError,
   UcError,
@@ -17,7 +19,7 @@ import { log } from '../logger.js';
 import { BrowserSession } from '../net/browser.js';
 import { CookieStore } from '../net/cookies.js';
 import { HttpClient, RateLimiter, looksLikeLoginWall } from '../net/http.js';
-import { classifyFile, sanitizeFilename, sniffType, type FileCategory } from './files.js';
+import { classifyFile, filenameFromDisposition, sanitizeFilename, sniffType, type FileCategory } from './files.js';
 import { ThreadIndex, type IndexRecord } from './index-store.js';
 import {
   parseForumIndex,
@@ -218,7 +220,7 @@ export class UcClient {
   private forumCatalog?: ForumCatalogEntry[];
   private forumCatalogAt = 0;
 
-  constructor(readonly cfg: Config) {
+  constructor(readonly cfg: Config, private readonly downloads = new DownloadQueue()) {
     this.limiter = new RateLimiter(cfg.requestDelayMs);
     this.http = new HttpClient(cfg, this.cookies, this.limiter);
     this.index = new ThreadIndex(path.join(cfg.dataDir, 'index', 'threads.jsonl'));
@@ -312,6 +314,7 @@ export class UcClient {
   }
 
   async close(): Promise<void> {
+    this.downloads.close();
     await this.chrome?.close();
     if (this.browser) await this.browser.close();
     this.browser = null;
@@ -726,9 +729,16 @@ export class UcClient {
     }));
   }
 
-  async download(
+  download(
     reference: string,
-    options: { filename?: string; maxBytes?: number } = {},
+    options: { filename?: string; maxBytes?: number; signal?: AbortSignal } = {},
+  ): Promise<DownloadResult> {
+    return this.downloads.run(() => this.downloadOnce(reference, options), options.signal);
+  }
+
+  private async downloadOnce(
+    reference: string,
+    options: { filename?: string; maxBytes?: number },
   ): Promise<DownloadResult> {
     const target = await this.resolveDownloadTarget(reference);
     let filename = sanitizeFilename(options.filename ?? target.filename ?? 'download.bin');
@@ -743,12 +753,24 @@ export class UcClient {
       let destination = path.join(original, filename);
       const result = await this.fetchAttachment(target.url, destination, maxBytes);
       const { detectedType } = result;
-      if (!options.filename && detectedType === 'ZIP archive' && filename.endsWith('.bin')) {
-        filename = filename.slice(0, -4) + '.zip';
+      const suggestedName = filenameFromDisposition(result.contentDisposition);
+      let actualName = options.filename ? filename : suggestedName ?? filename;
+      if (!options.filename && !suggestedName && /^text\/plain(?:;|$)/i.test(result.contentType || '') && actualName.endsWith('.bin')) {
+        actualName = actualName.slice(0, -4) + '.txt';
+      }
+      if (!portablePath(actualName)) actualName = filename;
+      if (!options.filename && detectedType === 'ZIP archive' && actualName.endsWith('.bin')) {
+        actualName = actualName.slice(0, -4) + '.zip';
+      }
+      if (actualName !== filename) {
+        filename = actualName;
         const renamed = path.join(original, filename);
         await rename(destination, renamed);
         destination = renamed;
       }
+      const classification = classifyFile(filename, detectedType);
+      if (classification.dangerous && !result.dangerous) result.warnings.push('This file type is executable or scriptable. Treat it as hostile.');
+      Object.assign(result, classification);
       const contents = await indexDownload(directory, filename, result.bytes,
         detectedType === 'ZIP archive' || filename.toLowerCase().endsWith('.zip'));
       const source = new URL(target.url);
@@ -764,7 +786,7 @@ export class UcClient {
 
   private async fetchAttachment(url: string, destination: string, maxBytes: number) {
     const filename = path.basename(destination);
-    const { bytes, sha256, md5, via, contentType } = await this.saveAttachment(url, destination, maxBytes);
+    const { bytes, sha256, md5, via, contentType, contentDisposition } = await this.saveAttachment(url, destination, maxBytes);
     const head = await readHead(destination);
     if (/^\s*(?:<!doctype html|<html)/i.test(head)) {
       throw new LoginRequiredError('The forum returned an HTML page. Check your sign-in and attachment access.');
@@ -782,6 +804,7 @@ export class UcClient {
     return {
       bytes,
       contentType,
+      contentDisposition,
       detectedType,
       category,
       dangerous,
@@ -794,15 +817,16 @@ export class UcClient {
   }
 
   private async saveAttachment(url: string, destination: string, maxBytes: number) {
+    let metadata: { contentType?: string; contentDisposition?: string } = {};
     if (this.useChrome) {
       const chrome = await this.regularChrome();
-      await this.limiter.run(() => chrome.download(url, destination, maxBytes));
+      metadata = await this.limiter.run(() => chrome.download(url, destination, maxBytes));
     } else {
       try {
         const meta = await this.http.downloadTo(url, destination, maxBytes);
         return { ...meta, via: 'http' as const };
       } catch (error) {
-        if (this.cfg.browserMode === 'off' || error instanceof LoginRequiredError || error instanceof NotFoundError ||
+        if (this.cfg.browserMode === 'off' || error instanceof DownloadCooldownError || error instanceof LoginRequiredError || error instanceof NotFoundError ||
             /configured limit/.test(error instanceof Error ? error.message : '')) throw error;
         log.info('HTTP attachment unavailable; checking the dedicated browser session');
         await (await this.getBrowser()).download(url, destination, maxBytes);
@@ -817,7 +841,7 @@ export class UcClient {
       sha.update(chunk);
       md.update(chunk);
     }
-    return { bytes, sha256: sha.digest('hex'), md5: md.digest('hex'), via: 'browser' as const, contentType: undefined };
+    return { bytes, sha256: sha.digest('hex'), md5: md.digest('hex'), via: 'browser' as const, ...metadata };
   }
 
   private async resolveDownloadTarget(reference: string): Promise<{ url: string; filename?: string }> {

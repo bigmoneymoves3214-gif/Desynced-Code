@@ -33,6 +33,14 @@ export class NotFoundError extends UcError {
   }
 }
 
+export class DownloadCooldownError extends UcError {
+  constructor(readonly retryAfterMs: number) {
+    super(`UnknownCheats download cooldown: wait ${Math.ceil(retryAfterMs / 1000)} seconds before retrying.`,
+      'This is a download rate limit, not a sign-in failure.');
+    this.name = 'DownloadCooldownError';
+  }
+}
+
 export function errorMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
   return String(error);

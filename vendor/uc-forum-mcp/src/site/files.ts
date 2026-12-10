@@ -21,6 +21,16 @@ export function extensionOf(name: string): string {
   return path.extname(name).replace('.', '').toLowerCase();
 }
 
+export function filenameFromDisposition(header?: string): string | undefined {
+  if (!header) return undefined;
+  const encoded = /(?:^|;)\s*filename\*=UTF-8'[^']*'([^;]+)/i.exec(header);
+  if (encoded) {
+    try { return sanitizeFilename(decodeURIComponent(encoded[1].trim())); } catch { /* Try the plain name. */ }
+  }
+  const plain = /(?:^|;)\s*filename\s*=\s*(?:"([^"]*)"|([^;]*))/i.exec(header);
+  return plain ? sanitizeFilename((plain[1] ?? plain[2]).trim()) : undefined;
+}
+
 /**
  * Makes an attacker-controlled filename safe to join onto a download directory:
  * no separators, no traversal, no control characters, bounded length.

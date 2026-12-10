@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { DownloadQueue } from '../src/net/download-queue.js';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
@@ -40,7 +41,7 @@ test('MCP saves downloads, unpacks ZIPs, lists and reads their files after recon
       new Response(new Uint8Array(bytes), { headers: { 'content-type': 'application/octet-stream' } }),
   );
   async function connect() {
-    const uc = new UcClient(config);
+    const uc = new UcClient(config, new DownloadQueue(0));
     await uc.init();
     const server = new McpServer({ name: 'uc-test', version: '1' });
     registerTools(server, uc, config);
