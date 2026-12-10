@@ -195,7 +195,11 @@ export class RegularChrome {
           if (response && response.status() >= 500) return 'unavailable' as const;
         } catch (error) {
           if (this.page.isClosed() || !this.connected) throw error;
-          return 'unverified' as const;
+          // A failed refresh must not erase an observed maintenance page.
+          // Keep this conservative: never reuse a stale signed-in verdict.
+          const current = await this.account().catch(() => 'unverified' as const);
+          return current === 'unavailable' || state === 'unavailable'
+            ? 'unavailable' as const : 'unverified' as const;
         }
       }
       const deadline = Date.now() + (waitForUserMs || 4000);

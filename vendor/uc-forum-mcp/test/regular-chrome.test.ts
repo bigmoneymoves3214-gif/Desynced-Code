@@ -254,10 +254,14 @@ test(
     assert.equal(await challenge.evaluate(() => document.body.dataset.preserve), 'verification');
     state = 'unknown';
     await context.pages().find(p => p.url().includes('unknowncheats.me'))!.reload();
+    const maintenancePage = (client as unknown as { chrome: { page: import('playwright').Page } }).chrome.page;
+    await maintenancePage.locator('h1').filter({ hasText: 'Temporarily unavailable' }).waitFor();
+    const failedRefresh = t.mock.method(maintenancePage, 'goto', async () => { throw Error('net::ERR_ABORTED'); });
     assert.deepEqual(await client.authState(true), {
       loggedIn: false,
       source: 'unavailable',
     });
+    failedRefresh.mock.restore();
     const unavailable = await rpc.callTool({name:'uc_login',arguments:{timeout_seconds:30}});
     assert.equal(unavailable.isError, true);
     assert.match(JSON.stringify(unavailable.content), /temporarily unavailable/);
