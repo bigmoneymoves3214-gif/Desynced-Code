@@ -1,6 +1,8 @@
 // Disposable, deterministic protocol fixture. Never used by the application.
 import readline from "node:readline";
 import http from "node:http";
+import { appendFileSync } from "node:fs";
+if (process.env.DESYNCED_MCP_START_LOG) appendFileSync(process.env.DESYNCED_MCP_START_LOG, `${process.pid}\n`);
 function result(request) {
   if (request.id === undefined || request.id === null) return null;
   if (request.method === "initialize")

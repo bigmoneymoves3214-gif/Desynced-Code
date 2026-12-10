@@ -54,7 +54,7 @@ export interface PageResult {
 export interface AuthState {
   loggedIn: boolean;
   username?: string;
-  source: 'chrome' | 'page' | 'cookie' | 'guest' | 'unverified' | 'verification';
+  source: 'chrome' | 'page' | 'cookie' | 'guest' | 'unverified' | 'verification' | 'unavailable';
 }
 
 export type SearchSort = 'relevance' | 'newest' | 'replies' | 'views';
@@ -174,7 +174,9 @@ export class UcClient {
   private browser: BrowserSession | null = null;
   private browserPromise: Promise<BrowserSession> | null = null;
   private preferBrowser = false;
-  private useChrome = false;
+  private useChrome = true;
+  private chromeFailure?: { error: unknown; at: number };
+  private loginPromise?: ReturnType<UcClient['performLogin']>;
   private chrome?: RegularChrome;
   private openingChrome?: Promise<RegularChrome>;
   get connector(): 'chrome' | 'separate' {
@@ -183,12 +185,17 @@ export class UcClient {
 
   private async regularChrome(): Promise<RegularChrome> {
     if (this.chrome?.connected) return this.chrome;
+    if (this.chromeFailure && Date.now() - this.chromeFailure.at < 15_000) throw this.chromeFailure.error;
     if (!this.openingChrome) {
       this.openingChrome = (async () => {
         await this.chrome?.close();
         this.chrome = await RegularChrome.connect(this.cfg.navTimeoutMs);
+        this.chromeFailure = undefined;
         return this.chrome;
-      })().finally(() => { this.openingChrome = undefined; });
+      })().catch((error: unknown) => {
+        this.chromeFailure = { error, at: Date.now() };
+        throw error;
+      }).finally(() => { this.openingChrome = undefined; });
     }
     return this.openingChrome;
   }
@@ -217,15 +224,18 @@ export class UcClient {
   }
 
   async init(): Promise<void> {
-    if (await this.cookies.loadFile(this.cfg.cookieFile)) {
+    if (this.cfg.connector !== 'chrome' && await this.cookies.loadFile(this.cfg.cookieFile)) {
       log.debug('session cookies loaded', { file: this.cfg.cookieFile, count: this.cookies.size });
     }
-    if (this.cfg.cookieHeader) {
+    if (this.cfg.connector !== 'chrome' && this.cfg.cookieHeader) {
       this.cookies.addFromHeader(this.cfg.cookieHeader);
       log.debug('session cookies loaded from UC_COOKIE');
     }
-    this.useChrome = await readFile(path.join(this.cfg.dataDir, 'browser-choice'), 'utf8')
-      .then(value => value === 'chrome', () => false);
+    this.useChrome = this.cfg.connector
+      ? this.cfg.connector === 'chrome'
+      : await readFile(path.join(this.cfg.dataDir, 'browser-choice'), 'utf8')
+          .then(value => value.trim() !== 'separate', () => true);
+    if (this.cfg.connector) await this.rememberBrowser(this.cfg.connector);
     await this.index.load();
     await mkdir(this.cfg.downloadDir, { recursive: true, mode: 0o700 });
   }
@@ -240,23 +250,35 @@ export class UcClient {
   /**
    * Reuse an active forum session or leave the forum open for the user to sign in.
    */
-  async interactiveLogin(
+  interactiveLogin(timeoutMs = this.cfg.loginTimeoutMs, browser: 'chrome' | 'separate' = this.connector) {
+    if (this.cfg.connector && browser !== this.cfg.connector) {
+      return Promise.reject(new UcError('The configured browser is fixed. Use the existing Chrome session; a separate sign-in profile is not a fallback.'));
+    }
+    if (!this.loginPromise) {
+      this.chromeFailure = undefined;
+      this.loginPromise = this.performLogin(timeoutMs, browser).finally(() => { this.loginPromise = undefined; });
+    }
+    return this.loginPromise;
+  }
+
+  private async performLogin(
     timeoutMs = this.cfg.loginTimeoutMs,
     browser: 'chrome' | 'separate' = this.useChrome ? 'chrome' : 'separate',
   ): Promise<{
-    loggedIn: boolean; username?: string; cookieCount: number; cookieFile: string; browser: 'chrome' | 'separate';
+    loggedIn: boolean; username?: string; cookieCount: number; cookieFile: string; browser: 'chrome' | 'separate'; authSource?: AuthState['source'];
   }> {
     const info = { cookieCount: this.cookies.size, cookieFile: this.cfg.cookieFile, browser };
     if (browser === 'chrome') {
       if (!this.useChrome) await this.rememberBrowser('chrome');
       const regular = await this.regularChrome();
-      const member = await regular.check(timeoutMs) === 'member';
+      const state = await regular.check(timeoutMs);
+      const member = state === 'member';
       if (member) {
         await this.closeBrowser();
         this.authCache = { loggedIn: true, source: 'chrome' };
         this.authCacheAt = Date.now();
       }
-      return { ...info, loggedIn: member };
+      return { ...info, loggedIn: member, authSource: state === 'member' ? 'chrome' : state };
     }
     if (this.useChrome) await this.rememberBrowser('separate');
     await this.chrome?.close();
@@ -294,7 +316,7 @@ export class UcClient {
     this.browser = null;
     this.browserPromise = null;
     await this.index.flush().catch(() => undefined);
-    await this.cookies.persist(this.cfg.cookieFile).catch(() => undefined);
+    if (this.cfg.connector !== 'chrome') await this.cookies.persist(this.cfg.cookieFile).catch(() => undefined);
   }
 
   async authState(force = false): Promise<AuthState> {
@@ -329,6 +351,7 @@ export class UcClient {
   }
 
   async getBrowser(): Promise<BrowserSession> {
+    if (this.useChrome) throw new BrowserUnavailableError('Regular Chrome is selected. The MCP will not open a separate browser profile.');
     if (this.cfg.browserMode === 'off') {
       throw new BrowserUnavailableError(
         'Browser fetching is disabled (UC_BROWSER=off).',

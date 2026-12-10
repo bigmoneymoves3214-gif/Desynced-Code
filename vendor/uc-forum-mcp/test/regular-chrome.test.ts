@@ -5,11 +5,12 @@ import { projectZip } from './fixtures/archive.js';
 import { readDownload } from '../src/site/download-contents.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright';
 import { isForumRead } from '../src/net/regular-chrome.js';
+import { BrowserSession } from '../src/net/browser.js';
 import { UcClient } from '../src/site/client.js';
 import { loadConfig } from '../src/config.js';
 
@@ -52,6 +53,7 @@ test(
     const attach = chromium.connectOverCDP.bind(chromium);
     const other = await context.newPage();
     let state = 'member';
+    let connectionCount = 0;
     await context.route('**/*', (route) => {
       const url = new URL(route.request().url());
       if (url.hostname !== 'www.unknowncheats.me') return route.abort();
@@ -105,6 +107,7 @@ test(
       chromium,
       'connectOverCDP',
       async (channel: string, options: { noDefaults: boolean }) => {
+        connectionCount++;
         assert.equal(channel, 'chrome');
         assert.equal(options.noDefaults, true);
         return attach('ws://127.0.0.1:' + port + wsPath, options);
@@ -113,6 +116,7 @@ test(
     const client = new UcClient(
       loadConfig({
         UC_MCP_DATA_DIR: dir,
+        UC_CONNECTOR: 'chrome',
         UC_REQUEST_DELAY_MS: '0',
         UC_BROWSER: 'off',
       }),
@@ -122,13 +126,23 @@ test(
       await context.close();
       await rm(dir, { recursive: true, force: true });
     });
+    // Legacy selections cannot move the built-in connector off regular Chrome.
+    await writeFile(path.join(dir, 'browser-choice'), 'separate');
+    t.mock.method(BrowserSession, 'open', async () => { throw Error('must never launch a separate profile'); });
     await client.init();
-    const result = await client.interactiveLogin(500, 'chrome');
-    assert(result.loggedIn);
-    assert.equal(
-      await readFile(path.join(dir, 'browser-choice'), 'utf8'),
-      'chrome',
-    );
+    assert.equal(client.connector, 'chrome');
+    assert.equal(await readFile(path.join(dir, 'browser-choice'), 'utf8'), 'chrome');
+    const [result, simultaneous] = await Promise.all([
+      client.interactiveLogin(500), client.interactiveLogin(500),
+    ]);
+    assert(result.loggedIn && simultaneous.loggedIn);
+    assert.equal(connectionCount, 1);
+    await assert.rejects(client.interactiveLogin(500, 'separate'), /configured browser is fixed/);
+    await assert.rejects(client.getBrowser(), /will not open a separate/);
+    const owned = context.pages().find(p => p.url().includes('unknowncheats.me'))!;
+    await owned.close();
+    assert.equal((await client.authState(true)).source, 'chrome');
+    assert.equal(connectionCount, 1, 'closed owned tab must reuse the approved connection');
     assert.equal(client.cookies.size, 0);
     assert.equal((await client.authState(true)).source, 'chrome');
     assert.match(
@@ -144,6 +158,8 @@ test(
     const [local, peer] = InMemoryTransport.createLinkedPair();
     await Promise.all([rpc.connect(local), mcp.connect(peer)]);
     t.after(async () => { await rpc.close(); await mcp.close(); });
+    const listing = await rpc.listTools();
+    assert(!('browser' in (listing.tools.find(tool => tool.name === 'uc_login')!.inputSchema.properties || {})));
     const status = await rpc.callTool({ name: 'uc_status', arguments: { refresh: true } });
     assert.equal(status.isError, undefined);
     assert.deepEqual(status.structuredContent, { loggedIn: true, connector: 'chrome', authSource: 'chrome' });
@@ -177,12 +193,46 @@ test(
       loggedIn: false,
       source: 'guest',
     });
+    const loginPage = context.pages().find(p => p.url().includes('unknowncheats.me'))!;
+    await loginPage.locator('input[name=vb_login_username]').fill('unfinished login');
+    assert.equal((await client.authState(true)).source, 'guest');
+    assert.equal(await loginPage.locator('input[name=vb_login_username]').inputValue(), 'unfinished login');
+    await loginPage.locator('input[name=vb_login_username]').fill('');
+    state = 'member';
+    assert.equal((await client.authState(true)).source, 'chrome', 'detect login completed in another tab');
     state = 'verification';
-    assert.deepEqual(await client.authState(), { loggedIn: false, source: 'verification' });
+    await context.pages().find(p => p.url().includes('unknowncheats.me'))!.reload();
+    assert.deepEqual(await client.authState(true), { loggedIn: false, source: 'verification' });
+    const challenge = context.pages().find(p => p.url().includes('unknowncheats.me'))!;
+    await challenge.evaluate(() => { document.body.dataset.preserve = 'verification'; });
+    await client.authState(true);
+    assert.equal(await challenge.evaluate(() => document.body.dataset.preserve), 'verification');
     state = 'unknown';
+    await context.pages().find(p => p.url().includes('unknowncheats.me'))!.reload();
     assert.deepEqual(await client.authState(true), {
       loggedIn: false,
-      source: 'unverified',
+      source: 'unavailable',
     });
+    const unavailable = await rpc.callTool({name:'uc_login',arguments:{timeout_seconds:30}});
+    assert.equal(unavailable.isError, true);
+    assert.match(JSON.stringify(unavailable.content), /temporarily unavailable/);
+    assert.doesNotMatch(JSON.stringify(unavailable.content), /timeout|sign in there/);
   },
 );
+
+test('a failed Chrome attach is shared and never falls back to a new profile', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'desynced-chrome-failure-'));
+  const client = new UcClient(loadConfig({UC_MCP_DATA_DIR: dir, UC_CONNECTOR: 'chrome'}));
+  let attempts = 0;
+  t.mock.method(chromium, 'connectOverCDP', async () => { attempts++; throw Error('connection unavailable'); });
+  t.mock.method(BrowserSession, 'open', async () => { throw Error('unexpected separate browser'); });
+  t.after(async () => { await client.close(); await rm(dir, {recursive:true,force:true}); });
+  await client.init();
+  const results = await Promise.allSettled([client.authState(), client.authState()]);
+  assert(results.every(result => result.status === 'rejected'));
+  await assert.rejects(client.authState(), /Chrome connection is unavailable/);
+  assert.equal(attempts, 1, 'automatic retries must not repeatedly trigger approval');
+  await assert.rejects(client.interactiveLogin(), /Chrome connection is unavailable/);
+  assert.equal(attempts, 2, 'explicit Connect Chrome can retry immediately');
+  assert.equal(client.connector, 'chrome');
+});

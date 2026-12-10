@@ -42,12 +42,14 @@ node dist/index.js status
 
 Open **MCP servers → UnknownCheats → Connect Chrome**. In Chrome 144 or later, enable the connection at `chrome://inspect/#remote-debugging` and approve Desynced when Chrome asks. Desynced opens one forum tab in that Chrome profile. If the forum already shows you as signed in, you can search and read immediately. Otherwise, finish signing in on the forum. **Check session** checks the current account state. Chrome keeps its cookies while the connector downloads attachments available to your session.
 
-## Separate sign-in or standalone CLI
+## Standalone CLI
 
-UnknownCheats sits behind Cloudflare and hides search/attachments from guests. Sign in with your own account:
+The default connector uses regular Chrome. Desynced pins this choice and ignores old separate-profile selections. The `uc_login` tool cannot change the browser. Chrome connection approval, forum verification, and forum sign-in are separate states. Maintenance is not an authentication failure.
+
+For a deliberately separate profile in the standalone CLI only, set `UC_CONNECTOR=separate` for both login and serve (PowerShell: `$env:UC_CONNECTOR="separate"`):
 
 ```bash
-node dist/index.js login      # or: npm run login
+UC_CONNECTOR=separate node dist/index.js login
 ```
 
 A browser window opens on the login page. Sign in and complete any Cloudflare check. When the forum shows you
@@ -158,6 +160,7 @@ All settings are optional environment variables:
 | `UC_COOKIE` | - | Raw `Cookie:` header to use instead of the cookie file. |
 | `UC_COOKIE_FILE` | `<data>/cookies.json` | JSON or Netscape cookie file. |
 | `UC_BROWSER` | `auto` | `auto` (fallback to browser), `off` (HTTP only), `always`. |
+| `UC_CONNECTOR` | saved choice, otherwise `chrome` | Fixed browser connection: `chrome` or `separate`. Desynced sets `chrome` and migrates legacy profile choices. |
 | `UC_HEADLESS` | `1` | Run the fallback browser headless. Set `0` if a challenge will not pass. |
 | `UC_CHROME_CHANNEL` | - | `chrome`, `msedge` or `chromium`. |
 | `UC_CHROME_PATH` | - | Explicit browser executable. |
@@ -174,6 +177,8 @@ All settings are optional environment variables:
 | `VIRUSTOTAL_API_KEY` | - | Enables hash reputation lookups. |
 
 ## Cloudflare and login
+
+The HTTP/headless fallback instructions below apply only to the explicitly selected standalone `separate` connector. The built-in Desynced connector never falls back to a new browser profile. For regular Chrome, complete verification in the existing MCP forum tab; do not repeatedly sign in or switch profiles. After Chrome restarts it may ask you to approve the connection again. See [Playwright browser connections](https://playwright.dev/mcp/configuration/browser-extension).
 
 Plain HTTP requests may receive a Cloudflare challenge (`403`, "Checking your browser"). The server then:
 

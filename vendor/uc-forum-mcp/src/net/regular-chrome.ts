@@ -1,6 +1,7 @@
 import { createWriteStream } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import type { Browser, Page } from 'playwright';
+import { BrowserUnavailableError, CloudflareError, UcError } from '../errors.js';
 import { FORUM_BASE } from '../site/urls.js';
 
 const HOME = FORUM_BASE + 'index.php';
@@ -91,6 +92,7 @@ export class RegularChrome {
   private constructor(
     private browser: Browser,
     private page: Page,
+    private timeout: number,
   ) {}
 
   static async connect(timeout: number): Promise<RegularChrome> {
@@ -102,17 +104,18 @@ export class RegularChrome {
         timeout: Math.min(timeout, 60000),
       });
     } catch {
-      throw Error(
-        'Open chrome://inspect/#remote-debugging in Chrome 144 or newer, enable remote debugging, then click Connect Chrome and approve the connection.',
+      throw new BrowserUnavailableError(
+        'Chrome connection is unavailable. This does not mean you are signed out of UnknownCheats.',
+        'Open your regular Chrome, enable chrome://inspect/#remote-debugging, then click Connect Chrome and approve Chrome’s connection prompt. Do not sign in to a separate browser.',
       );
     }
     try {
-      const context = browser.contexts()[0];
+      const context = browser.contexts().find(context => context.pages().some(page => isForumRead(page.url()))) ?? browser.contexts()[0];
       if (!context)
         throw Error('Chrome has no regular browsing context available.');
       const page = await context.newPage();
       page.setDefaultTimeout(timeout);
-      return new RegularChrome(browser, page);
+      return new RegularChrome(browser, page, timeout);
     } catch (error) {
       await browser.close();
       throw error;
@@ -120,24 +123,43 @@ export class RegularChrome {
   }
 
   get connected() {
-    return this.browser.isConnected() && !this.page.isClosed();
+    return this.browser.isConnected();
   }
 
-  private queued<T>(task: () => Promise<T>): Promise<T> {
-    const next = this.pending.then(task);
+  private async ensurePage() {
+    if (!this.browser.isConnected()) throw new BrowserUnavailableError('Chrome disconnected. Reopen Chrome and use Connect Chrome; the forum login is kept in Chrome.');
+    if (this.page.isClosed()) {
+      this.page = await this.page.context().newPage();
+      this.page.setDefaultTimeout(this.timeout);
+    }
+  }
+
+  private queued<T>(task: () => Promise<T>, retryClosedTab = true): Promise<T> {
+    const next = this.pending.then(async () => {
+      await this.ensurePage();
+      try { return await task(); }
+      catch (error) {
+        // The tab-close event can arrive between ensurePage and navigation.
+        // Retry reads once, but never repeat a partially written download.
+        if (!retryClosedTab || !this.connected || !this.page.isClosed()) throw error;
+        await this.ensurePage();
+        return task();
+      }
+    });
     this.pending = next.catch(() => {});
     return next;
   }
 
   // Check the forum's own account controls. No profile cookies or passwords
   // leave Chrome. Only the tab created by this connector is inspected.
-  private async account(): Promise<'member' | 'guest' | 'unverified' | 'verification'> {
+  private async account(): Promise<'member' | 'guest' | 'unverified' | 'verification' | 'unavailable'> {
     return this.page.evaluate((base) => {
       if (
         location.origin !== new URL(base).origin ||
         !location.pathname.startsWith('/forum/')
       )
         return 'unverified';
+      if (/maintenance|temporarily unavailable|service unavailable|bad gateway/i.test(document.title + ' ' + (document.querySelector('h1')?.textContent || ''))) return 'unavailable';
       if (/^just a moment|checking your browser/i.test(document.title) ||
           document.querySelector('#challenge-running, #challenge-stage')) return 'verification';
       if (
@@ -160,16 +182,40 @@ export class RegularChrome {
     }, FORUM_BASE);
   }
 
+  private loginInProgress() {
+    return this.page.evaluate(() => Array.from(document.querySelectorAll<HTMLInputElement>('input[name="vb_login_username"],input[type="password"]')).some(input => input.value.length > 0)).catch(() => false);
+  }
+
   check(waitForUserMs = 0) {
     return this.queued(async () => {
-      await this.page.goto(HOME, { waitUntil: 'domcontentloaded' });
-      // Account navigation can render after DOMContentLoaded. Give it time to
-      // appear on a normal status check, leaving interactive checks to the user.
+      let state = await this.account().catch(() => 'unverified' as const);
+      // Preserve a verification screen or partly completed sign-in form.
+      if (state !== 'verification' && !(state === 'guest' && await this.loginInProgress())) {
+        try {
+          const response = await this.page.goto(HOME, { waitUntil: 'domcontentloaded' });
+          if (response && response.status() >= 500) return 'unavailable' as const;
+        } catch (error) {
+          if (this.page.isClosed() || !this.connected) throw error;
+          return 'unverified' as const;
+        }
+      }
       const deadline = Date.now() + (waitForUserMs || 4000);
+      let focused = false;
+      let lastRefresh = Date.now();
       for (;;) {
-        const state = await this.account().catch(() => 'unverified' as const);
-        if (state === 'member' || (!waitForUserMs && state !== 'unverified') || Date.now() >= deadline || !this.connected)
+        state = await this.account().catch(() => 'unverified' as const);
+        if (state === 'member' || state === 'unavailable' || (!waitForUserMs && state !== 'unverified') || Date.now() >= deadline || !this.connected)
           return state;
+        if (waitForUserMs && !focused && (state === 'guest' || state === 'verification')) {
+          await this.page.bringToFront().catch(() => {});
+          focused = true;
+        }
+        // A login completed in another regular Chrome tab shares the session,
+        // but this page's DOM is stale until refreshed. Never erase typed fields.
+        if (state === 'guest' && Date.now() - lastRefresh >= 5000 && !(await this.loginInProgress())) {
+          await this.page.goto(HOME, { waitUntil: 'domcontentloaded' });
+          lastRefresh = Date.now();
+        }
         await new Promise((resolve) => setTimeout(resolve, 500));
       }
     });
@@ -216,6 +262,9 @@ export class RegularChrome {
       const response = await this.page.goto(url, {
         waitUntil: 'domcontentloaded',
       });
+      const state = await this.account();
+      if (state === 'verification') throw new CloudflareError('The forum needs browser verification in your existing Chrome tab. Complete that check; do not switch profiles or sign in again.');
+      if (state === 'unavailable' || (response && response.status() >= 500)) throw new UcError('The forum is temporarily unavailable. Retry later; signing in again will not fix site maintenance.');
       if (!response?.ok())
         throw Error(
           'Chrome could not read the forum page (HTTP ' +
@@ -338,7 +387,7 @@ export class RegularChrome {
         await reader.evaluate((stream) => stream.cancel()).catch(() => {});
         await reader.dispose();
       }
-    });
+    }, false);
   }
 
   async close() {

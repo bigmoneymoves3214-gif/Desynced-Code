@@ -48,6 +48,7 @@ struct Connection {
 #[derive(Default)]
 pub struct McpManager {
     connections: Mutex<HashMap<String, Arc<Connection>>>,
+    connection_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
 }
 impl McpManager {
     pub async fn connect(&self, c: &ServerConfig) -> Result<Vec<ToolSchema>> {
@@ -61,6 +62,21 @@ impl McpManager {
                 .all(|ch| ch.is_ascii_alphanumeric() || ch == '-')
         {
             return Err("Server ID must contain only letters, digits and hyphens".into());
+        }
+        // Bootstrap reconnect and the settings/agent paths can race. Keep one
+        // transport (and one approved Chrome connection) per saved server.
+        let lock = self
+            .connection_locks
+            .lock()
+            .await
+            .entry(c.id.clone())
+            .or_default()
+            .clone();
+        let _guard = lock.lock().await;
+        if let Some(existing) = self.connections.lock().await.get(&c.id) {
+            if !existing.service.peer().is_transport_closed() {
+                return Ok(existing.tools.clone());
+            }
         }
         let service = if c.transport == "stdio" {
             if c.command.is_empty() {
@@ -161,6 +177,14 @@ impl McpManager {
         Ok(tools)
     }
     pub async fn disconnect(&self, id: &str) {
+        let lock = self
+            .connection_locks
+            .lock()
+            .await
+            .entry(id.to_owned())
+            .or_default()
+            .clone();
+        let _guard = lock.lock().await;
         self.connections.lock().await.remove(id);
     }
     pub async fn tools(&self) -> Vec<ToolSchema> {
@@ -198,15 +222,18 @@ impl McpManager {
         if parts.0 == "uc-forum"
             && !matches!(parts.1, "uc_status" | "uc_login" | "uc_read_download")
         {
-            let status = tokio::time::timeout(
+            let verification = tokio::time::timeout(
                 std::time::Duration::from_secs(90),
                 connection.service.call_tool(CallToolRequestParam {
                     name: "uc_status".into(),
                     arguments: Some(Default::default()),
                 }),
-            )
-            .await
-            .map_err(|_| "UnknownCheats session verification timed out; sign in from MCP servers")?
+            );
+            let status = tokio::select! {
+                _ = cancel.cancelled() => return Err("Cancelled".into()),
+                result = verification => result,
+            }
+            .map_err(|_| "UnknownCheats session verification timed out; check Chrome’s connection or the forum status in MCP servers")?
             .map_err(|_| "Could not verify the UnknownCheats session")?;
             let report = serde_json::to_value(status).map_err(|e| e.to_string())?;
             let summary = report

@@ -31,7 +31,7 @@ test('archive paths are portable and confined', () => {
 test('MCP saves downloads, unpacks ZIPs, lists and reads their files after reconnect', async (t) => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'uc-files-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const config = loadConfig({ UC_MCP_DATA_DIR: root, UC_BROWSER: 'off', UC_REQUEST_DELAY_MS: '0' });
+  const config = loadConfig({ UC_MCP_DATA_DIR: root, UC_CONNECTOR: 'separate', UC_BROWSER: 'off', UC_REQUEST_DELAY_MS: '0' });
   let bytes = projectZip;
   t.mock.method(
     globalThis,

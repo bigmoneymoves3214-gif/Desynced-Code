@@ -26,6 +26,7 @@ pub fn install(resources: &Path, data: &Path, store: &Store) -> Result<()> {
         data.join("uc-forum").to_string_lossy().into_owned(),
     );
     env.insert("UC_BROWSER".into(), "auto".into());
+    env.insert("UC_CONNECTOR".into(), "chrome".into());
     let config = ServerConfig {
         id: "uc-forum".into(),
         name: "UnknownCheats".into(),

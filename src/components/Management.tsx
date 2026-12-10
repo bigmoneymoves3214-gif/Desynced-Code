@@ -411,7 +411,7 @@ export function MCP({ data, refresh, notify }: Shared) {
     [busy, setBusy] = useState(""),
     [env, setEnv] = useState("{}");
   const [ucStatus, setUcStatus] = useState(
-    "Connect the Chrome profile you use for the forum.",
+    "Uses your regular Chrome session. Connect Chrome approves access; forum sign-in is only needed if Chrome is signed out.",
   );
   useEffect(() => {
     if (!native) return;
@@ -433,15 +433,10 @@ export function MCP({ data, refresh, notify }: Shared) {
       setBusy("");
     }
   };
-  const ucAction = async (
-    op: "ucLogin" | "ucStatus",
-    browser: "chrome" | "separate" = "chrome",
-  ) => {
+  const ucAction = async (op: "ucLogin" | "ucStatus") => {
     setBusy("uc-forum");
     try {
-      const result = await api<{ content: { text?: string }[] }>(`mcp.${op}`, {
-        browser,
-      });
+      const result = await api<{ content: { text?: string }[] }>(`mcp.${op}`);
       setUcStatus(
         result.content
           .map((c) => c.text || "")
@@ -450,6 +445,7 @@ export function MCP({ data, refresh, notify }: Shared) {
       );
       await refresh();
     } catch (e) {
+      setUcStatus(String(e));
       notify(String(e), true);
     } finally {
       setBusy("");
@@ -595,13 +591,6 @@ export function MCP({ data, refresh, notify }: Shared) {
                       onClick={() => void ucAction("ucStatus")}
                     >
                       Check session
-                    </button>
-                    <button
-                      className="button subtle"
-                      disabled={!!busy}
-                      onClick={() => void ucAction("ucLogin", "separate")}
-                    >
-                      Use separate sign-in
                     </button>
                   </>
                 )}

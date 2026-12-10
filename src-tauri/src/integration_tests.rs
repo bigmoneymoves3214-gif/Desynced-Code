@@ -308,9 +308,14 @@ async fn bundled_uc_server_negotiates_lists_tools_and_requires_login() {
         dir.path().to_string_lossy().into_owned(),
     );
     c.env.insert("UC_BROWSER".into(), "off".into());
+    c.env.insert("UC_CONNECTOR".into(), "separate".into());
     let manager = McpManager::default();
     let tools = manager.connect(&c).await.unwrap();
     assert_eq!(tools.len(), 10);
+    let (first, second) = tokio::join!(manager.connect(&c), manager.connect(&c));
+    assert_eq!(first.unwrap().len(), 10);
+    assert_eq!(second.unwrap().len(), 10);
+    assert_eq!(manager.statuses().await, vec!["uc-forum"]);
     let status = manager
         .call(
             &ToolCall {
@@ -385,6 +390,26 @@ async fn exercise_mcp(c: ServerConfig) {
 #[tokio::test]
 async fn mcp_stdio_negotiates_discovers_invokes_and_disconnects() {
     exercise_mcp(mcp_config("stdio", String::new())).await;
+}
+#[tokio::test]
+async fn concurrent_mcp_reconnect_reuses_one_process() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("starts.txt");
+    let mut config = mcp_config("stdio", String::new());
+    config.env.insert(
+        "DESYNCED_MCP_START_LOG".into(),
+        log.to_string_lossy().into_owned(),
+    );
+    let manager = McpManager::default();
+    let (first, second) = tokio::join!(manager.connect(&config), manager.connect(&config));
+    first.unwrap();
+    second.unwrap();
+    manager.connect(&config).await.unwrap();
+    assert_eq!(std::fs::read_to_string(&log).unwrap().lines().count(), 1);
+    manager.disconnect(&config.id).await;
+    manager.connect(&config).await.unwrap();
+    assert_eq!(std::fs::read_to_string(&log).unwrap().lines().count(), 2);
+    manager.disconnect(&config.id).await;
 }
 #[tokio::test]
 async fn mcp_streamable_http_roundtrip() {

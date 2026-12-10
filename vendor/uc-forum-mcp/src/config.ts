@@ -11,6 +11,7 @@ export interface Config {
   profileDir: string;
   cookieHeader?: string;
   browserMode: BrowserMode;
+  connector?: 'chrome' | 'separate';
   headless: boolean;
   chromeChannel?: string;
   chromePath?: string;
@@ -90,6 +91,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     cookieFile,
     profileDir,
     cookieHeader: envString(env, 'UC_COOKIE'),
+    connector: envString(env, 'UC_CONNECTOR') === undefined ? undefined : envEnum(env, 'UC_CONNECTOR', ['chrome', 'separate'] as const, 'chrome'),
     browserMode: envEnum(env, 'UC_BROWSER', ['auto', 'off', 'always'] as const, 'auto'),
     headless: envBool(env, 'UC_HEADLESS', true),
     chromeChannel: envString(env, 'UC_CHROME_CHANNEL'),

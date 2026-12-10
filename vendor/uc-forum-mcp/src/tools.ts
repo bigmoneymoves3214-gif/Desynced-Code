@@ -24,8 +24,9 @@ function sessionSummary(state: AuthState, connector: 'chrome' | 'separate') {
   const profile = connector === 'chrome' ? 'regular Chrome' : 'the separate forum profile';
   if (state.loggedIn) return `Session: logged in with ${profile}`;
   if (state.source === 'verification') return `Session: the forum is asking for browser verification in ${profile}. Open Connect Chrome to complete it.`;
+  if (state.source === 'unavailable') return `Session: the forum is temporarily unavailable in ${profile}. Retry later; signing in again will not fix site maintenance.`;
   if (state.source === 'unverified') return `Session: could not verify the forum account in ${profile}. Use Check session to retry.`;
-  return `Session: guest in ${profile}. Open MCP servers → UnknownCheats → Connect Chrome, or choose Use separate sign-in for the dedicated profile.`;
+  return `Session: guest in ${profile}. Open MCP servers → UnknownCheats → Connect Chrome and sign in there only if the forum asks.`;
 }
 
 function formatSearch(result: SearchResult, query: string): string {
@@ -389,23 +390,22 @@ export function registerTools(server: McpServer, client: UcClient, cfg: Config):
     {
       title: 'Log in to UnknownCheats',
       description:
-        'Checks the selected browser for an active forum session and waits for sign-in only when needed.',
+        'Connects the configured browser and reuses its existing UnknownCheats session. Only ask the user to sign in if status is guest. Browser connection approval, site verification, maintenance and network errors are not a logged-out account. Never switch browser profiles to fix these errors.',
       inputSchema: {
-        browser: z.enum(['chrome', 'separate']).optional().describe('Use regular Chrome with its connection approval, or the dedicated forum profile. Defaults to the saved preference.'),
         timeout_seconds: z.number().int().min(30).max(1800).optional().describe('How long to wait for the login (default 300).'),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
     async (args) => {
       try {
-        const result = await client.interactiveLogin((args.timeout_seconds ?? 300) * 1000, args.browser);
+        const result = await client.interactiveLogin((args.timeout_seconds ?? 300) * 1000);
         if (!result.loggedIn) {
           return {
             isError: true,
             content: [
               {
                 type: 'text' as const,
-                text: 'No login was detected before the timeout. Re-run uc_login and finish signing in (including any Cloudflare check) in the browser window.',
+                text: result.authSource ? sessionSummary({ loggedIn: false, source: result.authSource }, result.browser) : 'The configured browser did not confirm a forum session before the timeout. Use uc_status before requesting another sign-in.',
               },
             ],
           };

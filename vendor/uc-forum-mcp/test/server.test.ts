@@ -15,6 +15,7 @@ test('MCP server speaks stdio and exposes its tools', async (t) => {
     env: {
       ...process.env,
       UC_MCP_DATA_DIR: dataDir,
+      UC_CONNECTOR: 'separate',
       UC_BROWSER: 'off',
       UC_LOG_LEVEL: 'error',
       UC_REQUEST_DELAY_MS: '0',
