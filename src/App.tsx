@@ -24,6 +24,7 @@ import {
   ChevronDown,
   ChevronRight,
   Check,
+  CircleAlert,
   X,
   Ellipsis,
   Pencil,
@@ -579,6 +580,25 @@ export default function App() {
       setApprovalBusy("");
     }
   };
+  const showNoticeInChat =
+    page === "chat" && !booting && !mobileNav && !approval &&
+    !externalPreview && !renaming && !deleting && search === null;
+  const notification = toast && (
+    <div
+      className={`${showNoticeInChat ? "chat-notification" : "toast"}${toast.error ? " error" : ""}`}
+      role={toast.error ? "alert" : "status"}
+    >
+      {toast.error ? <CircleAlert size={16} /> : <Check size={16} />}
+      <span>{toast.text}</span>
+      <button
+        className="icon-button"
+        onClick={() => setToast(null)}
+        aria-label="Dismiss notification"
+      >
+        <X size={14} />
+      </button>
+    </div>
+  );
   return (
     <div
       className={`app-shell ${mobileNav ? "mobile-nav-open" : ""} ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}
@@ -929,6 +949,7 @@ export default function App() {
                     settings={() => setPage("settings")}
                     changes={() => setPage("changes")}
                     notify={notify}
+                    notification={showNoticeInChat ? notification : null}
                     onAttachmentsChange={attachmentsChanged}
                   />
                 )}
@@ -1110,22 +1131,7 @@ export default function App() {
           }}
         />
       )}
-      {toast && (
-        <div
-          className={`toast ${toast.error ? "error" : ""}`}
-          role={toast.error ? "alert" : "status"}
-        >
-          {toast.error ? <ShieldCheck size={17} /> : <Check size={17} />}
-          <span>{toast.text}</span>
-          <button
-            className="icon-button"
-            onClick={() => setToast(null)}
-            aria-label="Dismiss notification"
-          >
-            <X size={14} />
-          </button>
-        </div>
-      )}
+      {!showNoticeInChat && notification}
       {approval && (
         <Modal
           title="Your approval is needed"

@@ -1520,9 +1520,7 @@ pre {
   gap: 5px;
 }
 .tool-call {
-  border: 1px solid #2b2b31;
   border-radius: 6px;
-  background: #141417;
   overflow: hidden;
 }
 .tool-call > summary {
@@ -1530,10 +1528,17 @@ pre {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 9px 10px;
+  padding: 6px 4px;
   font-size: 11px;
-  color: #9a9aa5;
+  color: var(--muted);
   cursor: pointer;
+}
+.tool-call > summary:hover,
+.tool-call > summary:focus-visible {
+  background: var(--subtle);
+}
+.tool-call > summary:focus-visible {
+  outline-offset: -2px;
 }
 .tool-call > summary::-webkit-details-marker {
   display: none;
@@ -1548,7 +1553,7 @@ pre {
 }
 .tool-call > summary code {
   flex: 1;
-  color: #6a6a77;
+  color: var(--muted);
   text-overflow: ellipsis;
   overflow: hidden;
   white-space: nowrap;
@@ -1565,10 +1570,10 @@ pre {
 }
 .tool-call pre {
   font-size: 10px;
-  color: #80808f;
+  color: var(--muted);
   overflow: auto;
   padding: 12px;
-  background: #101013;
+  background: var(--panel);
   margin: 0;
   border-top: 1px solid #25252d;
   max-height: 250px;
@@ -1658,27 +1663,41 @@ pre {
   height: 190px;
   padding: 12px 4px 8px 12px;
 }
-.conversation-notice {
-  border: 1px solid #4f3b24;
-  background: #241d14;
-  color: #c3a270;
-  padding: 12px;
+.conversation-notice,
+.chat-notification {
   display: flex;
   align-items: flex-start;
-  gap: 9px;
-  font-size: 11px;
-  line-height: 1.7;
-  border-radius: 7px;
-  margin: 15px 0;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
 }
-.conversation-notice.error {
-  border-color: #50322e;
-  background: #251716;
-  color: #c89287;
+.conversation-notice {
+  margin: 12px 0;
 }
-.conversation-notice > svg {
+.chat-notification {
+  margin: 0 4px 6px;
+}
+.chat-notification > span {
+  min-width: 0;
+  max-height: min(6.7em, 18dvh);
+  overflow: auto;
+}
+.conversation-notice > svg,
+.chat-notification > svg {
   flex: none;
   margin-top: 2px;
+}
+.conversation-notice.error > svg,
+.chat-notification.error > svg {
+  color: var(--red);
+}
+.chat-notification .icon-button {
+  flex: none;
+  margin-left: auto;
+  width: 24px;
+  height: 24px;
 }
 .activity-panel {
   flex: none;

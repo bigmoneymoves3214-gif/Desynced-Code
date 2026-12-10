@@ -4,7 +4,7 @@ import { Choice } from "./Choice";
 import { ProviderIcon } from "./ProviderIcon";
 import { SkillPicker } from "./SkillPicker";
 import { EditPreview } from "./EditPreview";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowUp,
   Paperclip,
@@ -13,6 +13,7 @@ import {
   ChevronDown,
   ShieldCheck,
   Check,
+  CircleAlert,
   Code2,
   Bug,
   ScanLine,
@@ -66,6 +67,7 @@ export function Chat({
   settings,
   changes,
   notify,
+  notification,
   onAttachmentsChange,
   openContext,
 }: {
@@ -93,6 +95,7 @@ export function Chat({
   settings: () => void;
   changes: () => void;
   notify: (s: string, error?: boolean) => void;
+  notification?: ReactNode;
   onAttachmentsChange?: (count: number) => void;
 }) {
   const bottom = useRef<HTMLDivElement>(null),
@@ -458,7 +461,7 @@ export function Chat({
                   className={`conversation-notice ${e.kind === "error" ? "error" : ""}`}
                   key={i}
                 >
-                  <ShieldCheck size={16} />
+                  {e.kind === "error" ? <CircleAlert size={16} /> : <ShieldCheck size={16} />}
                   <span>{String(e.data.message)}</span>
                 </div>
               ))}
@@ -524,6 +527,7 @@ export function Chat({
             <TerminalOutput output={output} />
           </div>
         )}
+        {notification}
         <div className={`composer ${active ? "active" : ""}`}>
           <div className="composer-input">
             {!!attachments.length && (

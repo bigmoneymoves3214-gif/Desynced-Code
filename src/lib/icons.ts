@@ -9,6 +9,7 @@ export { default as Check } from "lucide-react/icons/check";
 export { default as CheckCheck } from "lucide-react/icons/check-check";
 export { default as ChevronDown } from "lucide-react/icons/chevron-down";
 export { default as ChevronRight } from "lucide-react/icons/chevron-right";
+export { default as CircleAlert } from "lucide-react/icons/circle-alert";
 export { default as CircleHelp } from "lucide-react/icons/circle-help";
 export { default as Code2 } from "lucide-react/icons/code-2";
 export { default as Columns2 } from "lucide-react/icons/columns-2";
