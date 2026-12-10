@@ -169,7 +169,7 @@ async fn bundled_uc_server_negotiates_lists_tools_and_requires_login() {
             &ToolCall {
                 id: id(),
                 name: "mcp__uc-forum__uc_status".into(),
-                arguments: json!({}),
+                arguments: json!({"refresh":true}),
                 provider_data: None,
             },
             &CancellationToken::new(),
@@ -189,7 +189,7 @@ async fn bundled_uc_server_negotiates_lists_tools_and_requires_login() {
         )
         .await
         .unwrap_err();
-    assert!(denied.contains("Sign in to UnknownCheats first"));
+    assert!(denied.contains("UnknownCheats → Connect Chrome"));
     manager.disconnect(&c.id).await;
 }
 async fn exercise_mcp(c: ServerConfig) {
