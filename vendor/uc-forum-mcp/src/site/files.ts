@@ -44,7 +44,7 @@ export function sniffType(buffer: Buffer): string | undefined {
   const head = buffer.subarray(0, 512);
   const ascii = head.toString('latin1');
   if (head.length >= 2 && head[0] === 0x4d && head[1] === 0x5a) return 'Windows PE executable';
-  if (head.length >= 4 && head[0] === 0x50 && head[1] === 0x4b && head[2] === 0x03 && head[3] === 0x04) return 'ZIP archive';
+  if (head.length >= 4 && head[0] === 0x50 && head[1] === 0x4b && ((head[2] === 0x03 && head[3] === 0x04) || (head[2] === 0x05 && head[3] === 0x06))) return 'ZIP archive';
   if (ascii.startsWith('Rar!')) return 'RAR archive';
   if (head.length >= 4 && head[0] === 0x37 && head[1] === 0x7a && head[2] === 0xbc && head[3] === 0xaf) return '7-Zip archive';
   if (ascii.startsWith('%PDF')) return 'PDF document';

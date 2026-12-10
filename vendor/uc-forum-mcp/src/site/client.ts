@@ -1,7 +1,9 @@
-import { RegularChrome } from '../net/regular-chrome.js';
+import { createReadStream } from 'node:fs';
+import { indexDownload, portablePath, type Contents } from './download-contents.js';
+import { RegularChrome, isAttachmentURL } from '../net/regular-chrome.js';
 import {detectLogin} from '../net/login.js';
-import { createHash } from 'node:crypto';
-import { access, mkdir, open, readFile, writeFile } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, open, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Config } from '../config.js';
 import {
@@ -97,6 +99,8 @@ export interface VirusTotalResult {
 }
 
 export interface DownloadResult {
+  downloadId: string;
+  contents: Contents;
   sourceUrl: string;
   path: string;
   filename: string;
@@ -160,14 +164,6 @@ async function readHead(file: string, length = 512): Promise<string> {
   } finally {
     await handle.close();
   }
-}
-
-function sha256Of(buffer: Buffer): string {
-  return createHash('sha256').update(buffer).digest('hex');
-}
-
-function md5Of(buffer: Buffer): string {
-  return createHash('md5').update(buffer).digest('hex');
 }
 
 export class UcClient {
@@ -706,52 +702,36 @@ export class UcClient {
     reference: string,
     options: { filename?: string; maxBytes?: number } = {},
   ): Promise<DownloadResult> {
-    if (this.useChrome) throw new UcError('Open forum attachments in Chrome to download them.');
     const target = await this.resolveDownloadTarget(reference);
-    const filename = sanitizeFilename(options.filename ?? target.filename ?? 'download.bin');
-    const destination = await this.uniqueDestination(filename);
+    let filename = sanitizeFilename(options.filename ?? target.filename ?? 'download.bin');
+    if (!portablePath(filename)) filename = 'attachment.bin';
     const maxBytes = Math.min(options.maxBytes ?? this.cfg.maxDownloadBytes, this.cfg.maxDownloadBytes);
-    let via: 'http' | 'browser' = 'http';
-    let bytes: number;
-    let contentType: string | undefined;
-    let detector: string;
-    let sha256: string;
-    let md5: string;
-
+    const downloadId = randomUUID();
+    const directory = path.join(this.cfg.downloadDir, downloadId);
+    await mkdir(directory, { mode: 0o700 });
     try {
-      const meta = await this.http.downloadTo(target.url, destination, maxBytes);
-      bytes = meta.bytes;
-      contentType = meta.contentType;
-      sha256 = meta.sha256;
-      md5 = meta.md5;
-      detector = await readHead(destination);
+      const original = path.join(directory, 'original');
+      await mkdir(original, { mode: 0o700 });
+      const destination = path.join(original, filename);
+      const result = await this.fetchAttachment(target.url, destination, maxBytes);
+      const { detectedType } = result;
+      const contents = await indexDownload(directory, filename, result.bytes,
+        detectedType === 'ZIP archive' || filename.toLowerCase().endsWith('.zip'));
+      return { ...result, path: destination, filename, sourceUrl: target.url, downloadId, contents };
     } catch (error) {
-      if (this.cfg.browserMode === 'off' || error instanceof LoginRequiredError || error instanceof NotFoundError) {
-        throw error;
-      }
-      if (/exceeds the configured limit/.test(error instanceof Error ? error.message : '')) throw error;
-      log.info('http download failed, retrying with the browser', {
-        reason: error instanceof Error ? error.message : String(error),
-      });
-      via = 'browser';
-      const browser = await this.getBrowser();
-      await browser.download(target.url, destination, maxBytes);
-      const buffer = await readFile(destination);
-      const preview = buffer.subarray(0, 512).toString('latin1');
-      if (/^\s*<!doctype html|^\s*<html/i.test(preview)) {
-        await import('node:fs/promises').then(({ rm }) => rm(destination, { force: true }));
-        throw new LoginRequiredError(
-          'The forum returned a web page instead of the file; login or a higher account level is required.',
-          'Run `node dist/index.js login` with your own account, then retry.',
-        );
-      }
-      bytes = buffer.length;
-      sha256 = sha256Of(buffer);
-      md5 = md5Of(buffer);
-      detector = preview;
+      await rm(directory, { recursive: true, force: true });
+      throw error;
     }
+  }
 
-    const detectedType = sniffType(Buffer.from(detector, 'latin1'));
+  private async fetchAttachment(url: string, destination: string, maxBytes: number) {
+    const filename = path.basename(destination);
+    const { bytes, sha256, md5, via, contentType } = await this.saveAttachment(url, destination, maxBytes);
+    const head = await readHead(destination);
+    if (/^\s*(?:<!doctype html|<html)/i.test(head)) {
+      throw new LoginRequiredError('The forum returned an HTML page. Check your sign-in and attachment access.');
+    }
+    const detectedType = sniffType(Buffer.from(head, 'latin1'));
     const { category, dangerous } = classifyFile(filename, detectedType);
     const virusTotal = await this.virusTotalLookup(sha256);
     const warnings = [DOWNLOAD_WARNING];
@@ -762,9 +742,6 @@ export class UcClient {
       warnings.push(`VirusTotal reports ${virusTotal.malicious} engines flagging this hash as malicious.`);
     }
     return {
-      sourceUrl: target.url,
-      path: destination,
-      filename,
       bytes,
       contentType,
       detectedType,
@@ -776,6 +753,33 @@ export class UcClient {
       virusTotal,
       warnings,
     };
+  }
+
+  private async saveAttachment(url: string, destination: string, maxBytes: number) {
+    if (this.useChrome) {
+      const chrome = await this.regularChrome();
+      await this.limiter.run(() => chrome.download(url, destination, maxBytes));
+    } else {
+      try {
+        const meta = await this.http.downloadTo(url, destination, maxBytes);
+        return { ...meta, via: 'http' as const };
+      } catch (error) {
+        if (this.cfg.browserMode === 'off' || error instanceof LoginRequiredError || error instanceof NotFoundError ||
+            /configured limit/.test(error instanceof Error ? error.message : '')) throw error;
+        log.info('HTTP attachment unavailable; checking the dedicated browser session');
+        await (await this.getBrowser()).download(url, destination, maxBytes);
+      }
+    }
+    const sha = createHash('sha256');
+    const md = createHash('md5');
+    let bytes = 0;
+    for await (const chunk of createReadStream(destination)) {
+      bytes += chunk.length;
+      if (bytes > maxBytes) throw new UcError('Attachment exceeds the configured download limit.');
+      sha.update(chunk);
+      md.update(chunk);
+    }
+    return { bytes, sha256: sha.digest('hex'), md5: md.digest('hex'), via: 'browser' as const, contentType: undefined };
   }
 
   private async resolveDownloadTarget(reference: string): Promise<{ url: string; filename?: string }> {
@@ -799,9 +803,9 @@ export class UcClient {
       );
     }
 
-    if (isDownloads) {
+    if (isDownloads && !isAttachmentURL(parsed)) {
       const page = await this.getPage(url, { cache: false });
-      const fileLink = extractDownloadLink(page.html);
+      const fileLink = extractDownloadLink(page.html, page.url);
       if (!fileLink) {
         throw new LoginRequiredError(
           'This downloads.php page does not expose a file link for this session.',
@@ -811,23 +815,6 @@ export class UcClient {
       return { url: fileLink, filename: filenameFromAttachmentUrl(fileLink) };
     }
     return { url, filename: filenameFromAttachmentUrl(url) ?? 'attachment.bin' };
-  }
-
-  private async uniqueDestination(filename: string): Promise<string> {
-    await mkdir(this.cfg.downloadDir, { recursive: true, mode: 0o700 });
-    const parsed = path.parse(filename);
-    for (let index = 0; index < 100; index += 1) {
-      const candidate = path.join(
-        this.cfg.downloadDir,
-        index === 0 ? filename : `${parsed.name} (${index})${parsed.ext}`,
-      );
-      try {
-        await access(candidate);
-      } catch {
-        return candidate;
-      }
-    }
-    throw new UcError('Could not find a free filename in the download directory.');
   }
 
   private async virusTotalLookup(hash: string): Promise<VirusTotalResult | undefined> {
@@ -867,7 +854,7 @@ export class UcClient {
   }
 }
 
-function extractDownloadLink(html: string): string | undefined {
+function extractDownloadLink(html: string, base: string): string | undefined {
   const patterns = [
     /href="([^"]*downloads\.php\?[^"]*(?:act=down|do=down|download)[^"]*)"/i,
     /href="([^"]*attachment\.php\?attachmentid=\d+[^"]*)"/i,
@@ -877,7 +864,7 @@ function extractDownloadLink(html: string): string | undefined {
     const match = pattern.exec(html);
     if (match?.[1]) {
       const decoded = match[1].replace(/&amp;/g, '&');
-      return decoded.startsWith('http') ? decoded : `${FORUM_ORIGIN}${decoded}`;
+      return assertUcUrl(new URL(decoded, base).href).href;
     }
   }
   return undefined;

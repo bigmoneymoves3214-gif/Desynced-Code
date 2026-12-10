@@ -163,7 +163,7 @@ async fn bundled_uc_server_negotiates_lists_tools_and_requires_login() {
     c.env.insert("UC_BROWSER".into(), "off".into());
     let manager = McpManager::default();
     let tools = manager.connect(&c).await.unwrap();
-    assert_eq!(tools.len(), 9);
+    assert_eq!(tools.len(), 10);
     let status = manager
         .call(
             &ToolCall {
@@ -177,6 +177,28 @@ async fn bundled_uc_server_negotiates_lists_tools_and_requires_login() {
         .await
         .unwrap();
     assert!(status.to_string().contains("Session: guest"));
+    let download_id = uuid::Uuid::new_v4().to_string();
+    let download_dir = dir.path().join("downloads").join(&download_id);
+    std::fs::create_dir_all(download_dir.join("files")).unwrap();
+    std::fs::write(download_dir.join("files/notes.txt"), "offline notes").unwrap();
+    std::fs::write(
+        download_dir.join("contents.json"),
+        r#"{"archive":true,"files":[{"path":"notes.txt","bytes":13}]}"#,
+    )
+    .unwrap();
+    let saved = manager
+        .call(
+            &ToolCall {
+                id: id(),
+                name: "mcp__uc-forum__uc_read_download".into(),
+                arguments: json!({"download_id":download_id,"file":"notes.txt"}),
+                provider_data: None,
+            },
+            &CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    assert!(saved.to_string().contains("offline notes"));
     let denied = manager
         .call(
             &ToolCall {

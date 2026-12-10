@@ -40,7 +40,7 @@ node dist/index.js status
 
 ## Sign in with Desynced
 
-Open **MCP servers → UnknownCheats → Connect Chrome**. In Chrome 144 or later, enable the connection at `chrome://inspect/#remote-debugging` and approve Desynced when Chrome asks. Desynced opens one forum tab in that Chrome profile. If the forum already shows you as signed in, you can search and read immediately. Otherwise, finish signing in on the forum. **Check session** checks the current account state. Chrome keeps its cookies, and you download attachments in Chrome.
+Open **MCP servers → UnknownCheats → Connect Chrome**. In Chrome 144 or later, enable the connection at `chrome://inspect/#remote-debugging` and approve Desynced when Chrome asks. Desynced opens one forum tab in that Chrome profile. If the forum already shows you as signed in, you can search and read immediately. Otherwise, finish signing in on the forum. **Check session** checks the current account state. Chrome keeps its cookies while the connector downloads attachments available to your session.
 
 ## Separate sign-in or standalone CLI
 
@@ -106,7 +106,8 @@ args = ["/absolute/path/uc-forum-mcp/dist/index.js"]
 | `uc_list_threads` | List threads in a section; also indexes their titles locally. |
 | `uc_get_thread` | Read one thread page as markdown (code blocks kept, quotes optional). |
 | `uc_get_post` | Read a single post by URL or id. |
-| `uc_download` | Download an attachment or `downloads.php` file and return hashes + warnings. |
+| `uc_download` | Save an attachment, unpack a ZIP and return its download ID and file listing. |
+| `uc_read_download` | List a saved download or read a file by relative path, as text or hexadecimal bytes. |
 | `uc_index_forum` | Walk several listing pages to build the local search index. |
 | `uc_login` | Open a browser window so you can sign in; saves cookies. |
 | `uc_status` | Show session, browser, index and download settings. |
@@ -142,7 +143,7 @@ The index lives in `~/.uc-mcp/index/threads.jsonl`.
   are flagged as dangerous.
 - `sha256` and `md5` are returned for every file. With `VIRUSTOTAL_API_KEY`, the SHA-256 is looked up and the
   detection counts are included.
-- Files are **never executed or unpacked**.
+- ZIPs are unpacked in their own download directory. Entries are size-limited and links are rejected. Nested archives are saved intact. Files are never executed.
 
 Attachments usually require a login. If you get a 403 or a login wall, run `node dist/index.js login` again.
 
@@ -224,7 +225,7 @@ Layout:
 src/
   config.ts        environment + paths
   server.ts        McpServer factory + instructions
-  tools.ts         the nine MCP tools and markdown formatting
+  tools.ts         the MCP tools and markdown formatting
   index.ts         CLI: serve (default), login, status
   net/             cookies, rate-limited HTTP client, Playwright session
   site/            client orchestration, parsers, URL helpers, index, file safety

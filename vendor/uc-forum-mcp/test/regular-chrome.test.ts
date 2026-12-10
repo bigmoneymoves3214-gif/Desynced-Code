@@ -1,3 +1,5 @@
+import { projectZip } from './fixtures/archive.js';
+import { readDownload } from '../src/site/download-contents.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -50,6 +52,27 @@ test(
     await context.route('**/*', (route) => {
       const url = new URL(route.request().url());
       if (url.hostname !== 'www.unknowncheats.me') return route.abort();
+      if (url.pathname === '/forum/downloads.php') {
+        if (url.searchParams.get('do') === 'file') {
+          return route.fulfill({
+            contentType: 'text/html',
+            body: '<a href="downloads.php?act=down&amp;id=77">Download</a>',
+          });
+        }
+        if (url.searchParams.get('act') === 'down') {
+          return route.fulfill({
+            contentType: 'application/zip',
+            body: projectZip,
+          });
+        }
+      }
+      if (url.pathname === '/forum/attachments/unavailable.zip') {
+        return route.fulfill({
+          status: 403,
+          contentType: 'text/html',
+          body: 'Sign in required',
+        });
+      }
       if (url.pathname === '/forum/search.php') {
         if (route.request().method() === 'POST') {
           const data = new URLSearchParams(route.request().postData() || '');
@@ -111,6 +134,27 @@ test(
     const search = await client.search({ query: 'workspace setup' });
     assert.equal(search.source, 'forum-search');
     assert.equal(search.hits[0]?.title, 'Workspace setup');
+    const attachment = await client.download('file:77');
+    assert.equal(attachment.via, 'browser');
+    assert.equal(attachment.contents.files.length, 3);
+    assert.match(
+      await readDownload(
+        loadConfig({ UC_MCP_DATA_DIR: dir }).downloadDir,
+        attachment.downloadId,
+        'source/hello.txt',
+      ),
+      /Hello from the archive/,
+    );
+    await assert.rejects(
+      client.download(
+        'https://www.unknowncheats.me/forum/attachments/unavailable.zip',
+      ),
+      /forum access/,
+    );
+    await assert.rejects(
+      client.download('file:77', { maxBytes: 10 }),
+      /configured download limit/,
+    );
     assert.equal(other.url(), 'about:blank');
     state = 'guest';
     assert.deepEqual(await client.authState(true), {

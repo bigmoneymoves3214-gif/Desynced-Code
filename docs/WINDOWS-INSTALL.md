@@ -7,7 +7,7 @@ This build targets **64-bit Intel/AMD Windows 10 and Windows 11**. Windows ARM64
 3. The installer installs Microsoft Edge WebView2 if needed. Internet access is required for that download and for model APIs.
 4. Open Desynced, select your project folder, and configure a provider API key and model in Settings. Keys stay in Windows Credential Manager. Existing Mac keys and chats do not transfer automatically.
 
-Node.js, Rust, npm, Visual Studio and Python are **not required to run the installed app**. The UnknownCheats MCP includes its own Node runtime; its visible sign-in flow uses installed Microsoft Edge or Google Chrome. Choose Connect Chrome to reuse your signed-in forum session, or Use separate sign-in for the dedicated profile. Install Git for Windows if you want the agent's Git operations; other tools or compilers your project needs must also be installed.
+Node.js, Rust, npm, Visual Studio and Python are **not required to run the installed app**. The UnknownCheats MCP includes its own Node runtime; its visible sign-in flow uses installed Microsoft Edge or Google Chrome. Choose Connect Chrome to reuse your signed-in forum session, or Use separate sign-in for the dedicated profile. Either mode can download and read ZIP attachments. Install Git for Windows if you want the agent's Git operations; other tools or compilers your project needs must also be installed.
 
 These installers are currently unsigned. Windows SmartScreen may show an unrecognized-publisher prompt. Check that the download comes from this repository; SHA-256 checksums are included in `SHA256SUMS.txt`. Do not disable Windows security settings.
 

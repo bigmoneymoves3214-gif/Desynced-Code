@@ -195,7 +195,9 @@ impl McpManager {
             .get(parts.0)
             .cloned()
             .ok_or("MCP server disconnected")?;
-        if parts.0 == "uc-forum" && !matches!(parts.1, "uc_status" | "uc_login") {
+        if parts.0 == "uc-forum"
+            && !matches!(parts.1, "uc_status" | "uc_login" | "uc_read_download")
+        {
             let status = tokio::time::timeout(
                 std::time::Duration::from_secs(90),
                 connection.service.call_tool(CallToolRequestParam {

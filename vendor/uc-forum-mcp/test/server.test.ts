@@ -91,6 +91,7 @@ test('MCP server speaks stdio and exposes its tools', async (t) => {
     'uc_list_forums',
     'uc_list_threads',
     'uc_login',
+    'uc_read_download',
     'uc_search',
     'uc_status',
   ]);

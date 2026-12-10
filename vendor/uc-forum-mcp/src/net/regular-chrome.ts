@@ -1,3 +1,5 @@
+import { createWriteStream } from 'node:fs';
+import { pipeline } from 'node:stream/promises';
 import type { Browser, Page } from 'playwright';
 import { FORUM_BASE } from '../site/urls.js';
 
@@ -24,6 +26,42 @@ const readParams = new Set([
   'daysprune',
 ]);
 
+function isDownloadListing(url: URL) {
+  return (
+    url.pathname === '/forum/downloads.php' &&
+    url.searchParams.get('do') === 'file' &&
+    /^\d+$/.test(url.searchParams.get('id') || '') &&
+    [...url.searchParams.keys()].every((key) => ['do', 'id'].includes(key))
+  );
+}
+
+export function isAttachmentURL(url: URL) {
+  if (url.origin !== new URL(FORUM_BASE).origin || url.username || url.password)
+    return false;
+  if (url.pathname.startsWith('/forum/attachments/')) return true;
+  if (url.pathname === '/forum/attachment.php') {
+    return (
+      /^\d+$/.test(url.searchParams.get('attachmentid') || '') &&
+      [...url.searchParams.keys()].every((key) =>
+        ['attachmentid', 'd', 'stc', 'thumb'].includes(key),
+      )
+    );
+  }
+  return (
+    url.pathname === '/forum/downloads.php' &&
+    /^\d+$/.test(url.searchParams.get('id') || '') &&
+    [...url.searchParams.keys()].every((key) =>
+      ['id', 'act', 'do'].includes(key),
+    ) &&
+    url.searchParams.getAll('act').length +
+      url.searchParams.getAll('do').length ===
+      1 &&
+    ['down', 'download'].includes(
+      url.searchParams.get('act') || url.searchParams.get('do') || '',
+    )
+  );
+}
+
 export function isForumRead(input: string): boolean {
   try {
     const url = new URL(input);
@@ -34,6 +72,7 @@ export function isForumRead(input: string): boolean {
       !url.pathname.startsWith('/forum/')
     )
       return false;
+    if (isDownloadListing(url)) return true;
     const path = url.pathname.slice(7);
     if (
       path &&
@@ -224,6 +263,75 @@ export class RegularChrome {
         ),
       ]);
       return this.read(true);
+    });
+  }
+
+  download(url: string, destination: string, maxBytes: number) {
+    if (!isAttachmentURL(new URL(url)))
+      throw Error('Expected a forum attachment URL.');
+    return this.queued(async () => {
+      if (new URL(this.page.url()).origin !== new URL(FORUM_BASE).origin) {
+        await this.page.goto(HOME, { waitUntil: 'domcontentloaded' });
+      }
+      const reader = await this.page.evaluateHandle(
+        async ({ url, maxBytes, origin }) => {
+          if (location.origin !== origin)
+            throw Error('Open the forum in the connected Chrome tab.');
+          const response = await fetch(url, {
+            mode: 'same-origin',
+            credentials: 'same-origin',
+            signal: AbortSignal.timeout(90000),
+          });
+          if (
+            response.status !== 200 ||
+            !response.body ||
+            /text\/html/i.test(response.headers.get('content-type') || '')
+          ) {
+            await response.body?.cancel();
+            throw Error(
+              'Chrome could not download this attachment. Check your forum access.',
+            );
+          }
+          if (Number(response.headers.get('content-length')) > maxBytes) {
+            await response.body.cancel();
+            throw Error('Attachment exceeds the configured download limit.');
+          }
+          return response.body.getReader({ mode: 'byob' });
+        },
+        { url, maxBytes, origin: new URL(FORUM_BASE).origin },
+      );
+      try {
+        let bytes = 0;
+        await pipeline(
+          async function* () {
+            for (;;) {
+              const encoded = await reader.evaluate(async (stream) => {
+                const { done, value } = await stream.read(
+                  new Uint8Array(64 * 1024),
+                );
+                if (done) return null;
+                let raw = '';
+                for (let i = 0; i < value.length; i += 8192) {
+                  raw += String.fromCharCode(...value.subarray(i, i + 8192));
+                }
+                return btoa(raw);
+              });
+              if (encoded === null) break;
+              const chunk = Buffer.from(encoded, 'base64');
+              bytes += chunk.length;
+              if (bytes > maxBytes)
+                throw Error(
+                  'Attachment exceeds the configured download limit.',
+                );
+              yield chunk;
+            }
+          },
+          createWriteStream(destination, { flags: 'wx', mode: 0o600 }),
+        );
+      } finally {
+        await reader.evaluate((stream) => stream.cancel()).catch(() => {});
+        await reader.dispose();
+      }
     });
   }
 

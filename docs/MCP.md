@@ -2,11 +2,19 @@
 
 UnknownCheats is included as a built-in stdio MCP. Its modified source is in `vendor/uc-forum-mcp`; the originally supplied directory is unchanged. The app bundles the server, its required JavaScript dependencies and an official Node 24 LTS runtime verified against the vendor's SHA-256 manifest. An end user does not need npm or a separate Node installation for this built-in server. Chrome or Edge must be installed for browser sign-in; Chromium is not bundled.
 
-Open **MCP servers → UnknownCheats → Connect Chrome**. In Chrome 144 or newer, enable remote debugging at `chrome://inspect/#remote-debugging` and approve the connection when Chrome asks. Desynced opens a forum tab in your regular profile and checks its account controls. If you already signed in there, you can immediately read and search. If the tab shows a login form or a verification challenge, complete it there. **Check session** rechecks the chosen connection. Chrome keeps the account cookies. The connector saves the browser choice and reads only from the forum tab it creates. Open attachments directly in Chrome when using this mode.
+Open **MCP servers → UnknownCheats → Connect Chrome**. In Chrome 144 or newer, enable remote debugging at `chrome://inspect/#remote-debugging` and approve the connection when Chrome asks. Desynced opens a forum tab in your regular profile and checks its account controls. If you already signed in there, you can immediately read and search. If the tab shows a login form or a verification challenge, complete it there. **Check session** rechecks the chosen connection. Chrome keeps the account cookies. The connector saves the browser choice and reads only from the forum tab it creates. The connector can download attachments available to that tab using the same forum session.
 
-**Use separate sign-in** opens the dedicated forum profile for an independent account or the connector's download tools. This profile reuses its own saved session.
+**Use separate sign-in** opens the dedicated forum profile for an independent account. This profile reuses its own saved session.
 
-The supplied implementation exposes nine tools: search, forums, thread listings, thread reading, post reading, downloads, local indexing, login and status. Local tests cover parsers, cookies, URLs, files, auth failure, actual stdio initialization/discovery/invocation, and app-side login gating with the bundled runtime. Live account access and downloads were not tested because no account was supplied. Site layout changes or Cloudflare challenges can still require user action.
+The supplied implementation exposes ten tools: search, forums, thread listings, thread reading, post reading, downloads, attachment reading, local indexing, login and status. Local tests cover parsers, cookies, URLs, files, auth failure, actual stdio initialization/discovery/invocation, and app-side login gating with the bundled runtime. Live account access and downloads were not tested because no account was supplied. Site layout changes or Cloudflare challenges can still require user action.
+
+## Reading an attachment
+
+Ask Desynced to download the forum attachment and read a file inside it. Both Chrome connection modes support this. For example, “Download the ZIP from this post and summarize its README.”
+
+`uc_download` saves the original, extracts ZIPs into a separate directory for that download and returns a download ID and the first page of filenames. `uc_read_download` uses that ID to list more entries or read a listed file as UTF-8 text or hexadecimal bytes. Saved IDs also work after restarting Desynced or signing out. The tool returns a continuation offset for longer results.
+
+Each ZIP can contain up to 2,048 entries, with a 64 MiB limit per file and 128 MiB across extracted files. Nested archives stay intact. Encrypted, damaged or unsupported archives keep their original download and report the extraction error. Files are handled as data.
 
 ## Discovery
 

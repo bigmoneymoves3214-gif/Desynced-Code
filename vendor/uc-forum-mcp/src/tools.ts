@@ -1,3 +1,5 @@
+import path from 'node:path';
+import { listContents, readDownload } from './site/download-contents.js';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { Config } from './config.js';
@@ -98,12 +100,17 @@ function formatDownload(result: DownloadResult): string {
   const lines = [
     `Downloaded: ${result.filename} (${formatBytes(result.bytes)})`,
     `Saved to: ${result.path}`,
+    `Download ID: ${result.downloadId}`,
     `Source: ${result.sourceUrl}`,
     `SHA-256: ${result.sha256}`,
     `MD5: ${result.md5}`,
     `Type: ${result.detectedType ?? 'unknown'} (${result.category})`,
     `Fetched via: ${result.via}`,
   ];
+  if (result.contents.archive && !result.contents.extractionError) {
+    lines.push('Extracted to: ' + path.join(path.dirname(result.path), '..', 'files'));
+  }
+  lines.push(listContents(result.contents), 'Use uc_read_download with this download ID and a listed file path to read its contents.');
   if (result.contentType) lines.push(`Content-Type: ${result.contentType}`);
   lines.push('', 'Warnings:');
   for (const warning of result.warnings) lines.push(`- ${warning}`);
@@ -295,7 +302,7 @@ export function registerTools(server: McpServer, client: UcClient, cfg: Config):
     {
       title: 'Download an UnknownCheats attachment',
       description:
-        'Downloads an attachment or downloads.php file to the local download directory and returns its path, size, hashes and safety warnings. Most attachments need a logged-in session. Files are never executed or unpacked.',
+        'Downloads an attachment or downloads.php file to the local download directory and returns its path, size, hashes and safety warnings. Most attachments need a logged-in session. ZIP attachments are unpacked automatically. Use uc_read_download to list or read the saved files.',
       inputSchema: {
         target: z
           .string()
@@ -347,6 +354,25 @@ export function registerTools(server: McpServer, client: UcClient, cfg: Config):
       } catch (error) {
         return fail(error);
       }
+    },
+  );
+
+  server.registerTool(
+    'uc_read_download',
+    {
+      title: 'Read a downloaded attachment',
+      description: 'List files from a saved forum download or read a file by its listed path. ZIPs are already extracted. Returns paged UTF-8 text or a hex preview.',
+      inputSchema: {
+        download_id: z.string().uuid().describe('ID returned by uc_download.'),
+        file: z.string().max(512).optional().describe('Relative file path from the listing. Omit to list files.'),
+        offset: z.number().int().nonnegative().optional().describe('File index when listing, byte offset when reading.'),
+        format: z.enum(['text', 'hex']).optional(),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async args => {
+      try { return ok(await readDownload(cfg.downloadDir, args.download_id, args.file, args.offset, args.format)); }
+      catch (error) { return fail(error); }
     },
   );
 
