@@ -2,10 +2,11 @@ pub mod binary;
 pub mod builtin_mcp;
 pub mod computer;
 pub mod credentials;
-pub mod dispatch;
 #[cfg(feature = "desktop")]
 mod desktop;
+pub mod dispatch;
 pub mod engine;
+pub mod external_chats;
 #[cfg(test)]
 mod integration_tests;
 pub mod lab;

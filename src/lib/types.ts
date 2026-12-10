@@ -106,6 +106,23 @@ export interface AgentEvent {
   data: Record<string, unknown>;
   createdAt: number;
 }
+export interface ExternalChat {
+  id: string;
+  source: "codex" | "claude";
+  title: string;
+  cwd?: string | null;
+  modifiedAt: number;
+  messageCount: number;
+  importedSessionId?: string | null;
+  warnings: string[];
+}
+export interface ExternalChatPreview {
+  chat: ExternalChat;
+  messages: { role: string; content: string }[];
+  warnings?: string[];
+  truncated?: boolean;
+  importable?: boolean;
+}
 export interface Bootstrap {
   projects: Project[];
   sessions: Session[];
@@ -119,6 +136,8 @@ export interface Bootstrap {
   hostPlatform: string;
   windowsVmEnabled: boolean;
   vmTargets: VmTarget[];
+  externalChats?: ExternalChat[];
+  externalChatErrors?: string[];
 }
 export interface VmTarget {
   id: string;

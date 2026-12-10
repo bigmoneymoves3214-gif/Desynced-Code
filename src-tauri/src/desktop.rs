@@ -22,15 +22,11 @@ fn idle(engine: &Engine, id: &str) -> Result<()> {
     }
 }
 #[tauri::command]
-async fn dispatch(
-    action: String,
-    payload: Value,
-    state: State<'_, AppState>,
-) -> Result<Value> {
+async fn dispatch(action: String, payload: Value, state: State<'_, AppState>) -> Result<Value> {
     let engine = &state.engine;
     let store = &engine.store;
     match action.as_str(){
- "bootstrap"=>{let providers=store.list::<ProviderConfig>("provider")?.into_iter().map(|p|{let has_key=credentials::exists(&p.id);json!({"config":p,"hasKey":has_key})}).collect::<Vec<_>>();Ok(json!({"projects":store.list::<Project>("project")?,"sessions":store.list::<Session>("session")?,"providers":providers,"changes":store.list::<Change>("change")?,"servers":store.list::<ServerConfig>("mcp")?,"connectedServers":engine.mcp.statuses().await,"mcpSources":store.list::<Value>("mcpSource")?,"mcpErrors":store.list::<Value>("mcpError")?,"permissionMode":store.get::<String>("setting","permissionMode").unwrap_or("ask".into()),"hostPlatform":std::env::consts::OS,"windowsVmEnabled":crate::vm::enabled(store),"vmTargets":store.list::<crate::vm::VmTarget>("vm")?}))},
+ "bootstrap"=>{let providers=store.list::<ProviderConfig>("provider")?.into_iter().map(|p|{let has_key=credentials::exists(&p.id);json!({"config":p,"hasKey":has_key})}).collect::<Vec<_>>();Ok(json!({"externalChats":crate::external_chats::list(store)?,"externalChatErrors":store.get::<Vec<String>>("setting","externalChatErrors").unwrap_or_default(),"projects":store.list::<Project>("project")?,"sessions":store.list::<Session>("session")?,"providers":providers,"changes":store.list::<Change>("change")?,"servers":store.list::<ServerConfig>("mcp")?,"connectedServers":engine.mcp.statuses().await,"mcpSources":store.list::<Value>("mcpSource")?,"mcpErrors":store.list::<Value>("mcpError")?,"permissionMode":store.get::<String>("setting","permissionMode").unwrap_or("ask".into()),"hostPlatform":std::env::consts::OS,"windowsVmEnabled":crate::vm::enabled(store),"vmTargets":store.list::<crate::vm::VmTarget>("vm")?}))},
  "project.add"=>{let path=PathBuf::from(string(&payload,"path")?).canonicalize().map_err(|_|"Directory does not exist")?;if !path.is_dir(){return Err("Choose a directory".into())}let normalized=path.to_string_lossy().into_owned();if let Some(p)=store.list::<Project>("project")?.into_iter().find(|p|p.path==normalized){return Ok(json!(p))}let project=Project{id:id(),name:path.file_name().unwrap_or_default().to_string_lossy().into_owned(),path:normalized,created_at:now()};store.put("project",&project.id,&project)?;Ok(json!(project))},
  "project.instructions"=>{let id=string(&payload,"id")?;let _:Project=store.get("project",id)?;if let Some(value)=payload["value"].as_str(){store.put("instructions",id,&value)?;}Ok(json!(store.get::<String>("instructions",id).unwrap_or_default()))},
  "session.create"=>{let selected:Vec<String>=payload.get("enabledSkills").cloned().map(decode).transpose()?.unwrap_or_default();crate::skills::validate(&selected)?;crate::vm::validate_session_target(store,payload["executionTarget"].as_str().filter(|s|!s.is_empty()))?;let p=string(&payload,"projectId")?;let _:Project=store.get("project",p)?;let provider_id=string(&payload,"providerId")?;let config:ProviderConfig=store.get("provider",provider_id)?;let s=Session{id:id(),project_id:p.into(),title:"New session".into(),provider_id:provider_id.into(),model:config.model,status:"idle".into(),created_at:now(),execution_target:payload["executionTarget"].as_str().filter(|s|!s.is_empty()).map(str::to_string),enabled_skills:selected};store.put("session",&s.id,&s)?;Ok(json!(s))},
@@ -52,6 +48,10 @@ if let Some(key)=payload["key"].as_str().filter(|k|!k.is_empty()){credentials::s
  "binary.inspect"=>{let path=PathBuf::from(string(&payload,"path")?);tokio::task::spawn_blocking(move||crate::binary::inspect(&path)).await.map_err(|_|"Binary inspection worker failed")?},
  "binary.hex"=>{let path=PathBuf::from(string(&payload,"path")?);let offset=payload["offset"].as_u64().ok_or("Missing file offset")?;let length=payload["length"].as_u64().unwrap_or(256).min(4096) as usize;tokio::task::spawn_blocking(move||crate::binary::hex(&path,offset,length)).await.map_err(|_|"Hex worker failed")?},
  "binary.strings"=>{let path=PathBuf::from(string(&payload,"path")?);let min=payload["min"].as_u64().unwrap_or(5).clamp(3,128) as usize;let query=payload["query"].as_str().unwrap_or("").chars().take(256).collect::<String>();tokio::task::spawn_blocking(move||crate::binary::strings(&path,min,&query)).await.map_err(|_|"Strings worker failed")?},
+ "external.list"=>Ok(json!(crate::external_chats::list(store)?)),
+ "external.preview"=>{let store=store.clone();let id=string(&payload,"id")?.to_string();tokio::task::spawn_blocking(move||crate::external_chats::preview(&store,&id)).await.map_err(|_|"External chat preview failed")?},
+ "external.import"=>{let store=store.clone();let id=string(&payload,"id")?.to_string();let project=string(&payload,"projectId")?.to_string();let provider=string(&payload,"providerId")?.to_string();let session=tokio::task::spawn_blocking(move||crate::external_chats::import(&store,&id,&project,&provider)).await.map_err(|_|"External chat import failed")??;Ok(json!(session))},
+ "external.refresh"=>{let store=store.clone();tokio::task::spawn_blocking(move||crate::external_chats::scan(&store)).await.map_err(|_|"External chat discovery failed")?},
  "workflow.list"=>Ok(json!(crate::workflows::list(store)?)),
  "workflow.save"=>Ok(json!(crate::workflows::save(store,decode(payload["workflow"].clone())?)?)),
  "workflow.delete"=>{crate::workflows::delete(store,string(&payload,"id")?)?;Ok(json!(true))},
@@ -160,7 +160,29 @@ pub fn run() {
                 .map_err(std::io::Error::other)?;
             let engine = Arc::new(Engine::new(store));
             let event_handle = app.handle().clone();
-            let phone = crate::dispatch::Dispatch::new(engine.clone(), Arc::new(move |event| {let _ = event_handle.emit("agent-event", &event);}));
+            let phone = crate::dispatch::Dispatch::new(
+                engine.clone(),
+                Arc::new(move |event| {
+                    let _ = event_handle.emit("agent-event", &event);
+                }),
+            );
+            let external_store = engine.store.clone();
+            let external_handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                loop {
+                    let store = external_store.clone();
+                    let result =
+                        tokio::task::spawn_blocking(move || crate::external_chats::scan(&store))
+                            .await;
+                    let summary = match result {
+                        Ok(Ok(value)) => value,
+                        Ok(Err(error)) => json!({"error":error}),
+                        Err(_) => json!({"error":"External chat discovery worker failed"}),
+                    };
+                    let _ = external_handle.emit("external-chats-changed", summary);
+                    tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+                }
+            });
             let background = engine.clone();
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {

@@ -40,6 +40,7 @@ import type {
   AgentEvent,
   Approval,
   Bootstrap,
+  ExternalChat,
   Message,
   Page,
   Project,
@@ -50,6 +51,11 @@ import { Chat, Activity } from "./components/Chat";
 import { Settings as SettingsPage } from "./components/Settings";
 import { Changes } from "./components/Changes";
 import { Projects, Agents, MCP, Knowledge } from "./components/Management";
+import {
+  ExternalChatDialog,
+  ExternalChatSidebar,
+  ExternalChatsSection,
+} from "./components/ExternalChats";
 import { Workbench } from "./components/Workbench";
 const navigation: { id: Page; name: string; icon: typeof MessageSquare }[] = [
   { id: "chats", name: "Chats", icon: MessageSquare },
@@ -60,6 +66,13 @@ const navigation: { id: Page; name: string; icon: typeof MessageSquare }[] = [
   { id: "skills", name: "Skills & knowledge", icon: BookOpen },
   { id: "tools", name: "Tools", icon: Bug },
 ];
+function formatExternalErrors(errors: string[]): string {
+  return errors.length
+    ? "Some local history could not be read:\n" +
+        errors.slice(0, 5).join("\n") +
+        (errors.length > 5 ? `\n${errors.length - 5} more scan errors.` : "")
+    : "";
+}
 export default function App() {
   const [data, setData] = useState<Bootstrap>(emptyState),
     [page, setPage] = useState<Page>("chat"),
@@ -81,6 +94,12 @@ export default function App() {
     [openMenu, setOpenMenu] = useState(""),
     [booting, setBooting] = useState(native),
     [approvalBusy, setApprovalBusy] = useState("");
+  const [externalPreview, setExternalPreview] = useState<ExternalChat | null>(
+      null,
+    ),
+    [externalRefreshing, setExternalRefreshing] = useState(false),
+    [externalError, setExternalError] = useState(""),
+    [externalFocusRequest, setExternalFocusRequest] = useState(0);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
       () => localStorage.getItem("desynced.sidebarCollapsed") === "true",
     ),
@@ -95,6 +114,12 @@ export default function App() {
     );
   const currentRef = useRef(sessionId);
   currentRef.current = sessionId;
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const attachmentCountRef = useRef(0);
+  const attachmentsChanged = useCallback((count: number) => {
+    attachmentCountRef.current = count;
+  }, []);
   const notify = useCallback(
     (text: string, error = false) => setToast({ text, error }),
     [],
@@ -125,6 +150,38 @@ export default function App() {
       void pending.then((stop) => stop());
     };
   }, [refresh]);
+  useEffect(() => {
+    if (!native) return;
+    const pending = listen<{ errors?: string[]; error?: string }>(
+      "external-chats-changed",
+      ({ payload }) => {
+        if (Array.isArray(payload?.errors))
+          setExternalError(
+            formatExternalErrors(
+              payload.errors.filter((error) => typeof error === "string"),
+            ),
+          );
+        else if (typeof payload?.error === "string")
+          setExternalError(formatExternalErrors([payload.error]));
+        void refresh().catch((e) => notify(String(e), true));
+      },
+    );
+    return () => {
+      void pending.then((stop) => stop()).catch(() => {});
+    };
+  }, [refresh, notify]);
+  const savedExternalError = formatExternalErrors(data.externalChatErrors || []);
+  useEffect(() => {
+    setExternalError(savedExternalError);
+  }, [savedExternalError]);
+  useEffect(() => {
+    if (page === "chats" && externalFocusRequest) {
+      document
+        .getElementById("external-chats-section")
+        ?.scrollIntoView?.({ block: "start" });
+      setExternalFocusRequest(0);
+    }
+  }, [page, externalFocusRequest]);
   useEffect(() => {
     if (!native) return;
     let disposed = false;
@@ -262,6 +319,33 @@ export default function App() {
     setProviderId(s.providerId);
     setPage("chat");
     setOpenMenu("");
+  };
+  const canOpenExternal = () => {
+    if (draftRef.current.trim() || attachmentCountRef.current > 0) {
+      notify(
+        "You have an unsent message or attachment. Send or clear it before opening a copied chat.",
+        true,
+      );
+      return false;
+    }
+    return true;
+  };
+  const openExternal = (chat: ExternalChat) => {
+    if (canOpenExternal()) setExternalPreview(chat);
+  };
+  const refreshExternal = async () => {
+    setExternalRefreshing(true);
+    setExternalError("");
+    try {
+      const summary = await api<{ errors?: string[] }>("external.refresh");
+      await refresh();
+      if (Array.isArray(summary?.errors))
+        setExternalError(formatExternalErrors(summary.errors));
+    } catch (e) {
+      setExternalError(String(e));
+    } finally {
+      setExternalRefreshing(false);
+    }
   };
   const addProject = async () => {
     try {
@@ -428,97 +512,112 @@ export default function App() {
           <span>Search anything</span>
           <kbd>⌘ K</kbd>
         </button>
-        <nav className="main-nav">
-          {navigation.map((n) => (
-            <button
-              key={n.id}
-              className={
-                page === n.id || (page === "chat" && n.id === "chats")
-                  ? "selected"
-                  : ""
-              }
-              onClick={() => setPage(n.id)}
-              title={n.name}
-            >
-              <n.icon size={18} />
-              <span>{n.name}</span>
-              {n.id === "changes" && pending > 0 && <b>{pending}</b>}
-              {n.id === "agents" &&
-                data.sessions.some((s) => isRunning(s.status)) && (
-                  <span className="status-dot running" />
-                )}
-            </button>
-          ))}
-        </nav>
-        <div className="sidebar-divider" />
-        <div className="recent-heading">
-          <span>RECENT SESSIONS</span>
-          <button
-            className="icon-button"
-            aria-label="New session"
-            onClick={newSession}
-          >
-            <Plus size={13} />
-          </button>
-        </div>
-        <div className="recent-list">
-          {recentSessions.length ? (
-            recentSessions.map((s) => (
-              <div
-                key={s.id}
-                className={`recent-session ${s.id === sessionId && page === "chat" ? "selected" : ""}`}
+        <div className="sidebar-history-scroll">
+          <nav className="main-nav">
+            {navigation.map((n) => (
+              <button
+                key={n.id}
+                className={
+                  page === n.id || (page === "chat" && n.id === "chats")
+                    ? "selected"
+                    : ""
+                }
+                onClick={() => setPage(n.id)}
+                title={n.name}
               >
-                <button
-                  className="recent-select"
-                  onClick={() => selectSession(s)}
-                  title={s.title}
-                >
-                  {isRunning(s.status) ? (
+                <n.icon size={18} />
+                <span>{n.name}</span>
+                {n.id === "changes" && pending > 0 && <b>{pending}</b>}
+                {n.id === "agents" &&
+                  data.sessions.some((s) => isRunning(s.status)) && (
                     <span className="status-dot running" />
-                  ) : (
-                    <MessageSquare size={13} />
                   )}
-                  <span>{s.title}</span>
-                </button>
-                <button
-                  className="session-menu-button"
-                  aria-label={`Options for ${s.title}`}
-                  onClick={() => setOpenMenu(openMenu === s.id ? "" : s.id)}
+              </button>
+            ))}
+          </nav>
+          <div className="sidebar-divider" />
+          <div className="recent-heading">
+            <span>DESYNCED CHATS</span>
+            <button
+              className="icon-button"
+              aria-label="New session"
+              onClick={newSession}
+            >
+              <Plus size={13} />
+            </button>
+          </div>
+          <div className="recent-list native-recent-list">
+            {recentSessions.length ? (
+              recentSessions.map((s) => (
+                <div
+                  key={s.id}
+                  className={`recent-session ${s.id === sessionId && page === "chat" ? "selected" : ""}`}
                 >
-                  <Ellipsis size={15} />
-                </button>
-                {openMenu === s.id && (
-                  <div className="session-menu">
-                    <button
-                      onClick={() => {
-                        setRenaming(s);
-                        setRename(s.title);
-                        setOpenMenu("");
-                      }}
-                    >
-                      <Pencil size={13} />
-                      Rename
-                    </button>
-                    <button
-                      disabled={isRunning(s.status)}
-                      onClick={() => {
-                        setDeleting(s);
-                        setOpenMenu("");
-                      }}
-                    >
-                      <Trash2 size={13} />
-                      Delete
-                    </button>
-                  </div>
-                )}
-              </div>
-            ))
-          ) : (
-            <p className="recent-empty">
-              No sessions yet.
-              <br />
-            </p>
-          )}
+                  <button
+                    className="recent-select"
+                    onClick={() => selectSession(s)}
+                    title={s.title}
+                  >
+                    {isRunning(s.status) ? (
+                      <span className="status-dot running" />
+                    ) : (
+                      <MessageSquare size={13} />
+                    )}
+                    <span>{s.title}</span>
+                  </button>
+                  <button
+                    className="session-menu-button"
+                    aria-label={`Options for ${s.title}`}
+                    onClick={() => setOpenMenu(openMenu === s.id ? "" : s.id)}
+                  >
+                    <Ellipsis size={15} />
+                  </button>
+                  {openMenu === s.id && (
+                    <div className="session-menu">
+                      <button
+                        onClick={() => {
+                          setRenaming(s);
+                          setRename(s.title);
+                          setOpenMenu("");
+                        }}
+                      >
+                        <Pencil size={13} />
+                        Rename
+                      </button>
+                      <button
+                        disabled={isRunning(s.status)}
+                        onClick={() => {
+                          setDeleting(s);
+                          setOpenMenu("");
+                        }}
+                      >
+                        <Trash2 size={13} />
+                        Delete
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))
+            ) : (
+              <p className="recent-empty">
+                No sessions yet.
+                <br />
+              </p>
+            )}
+          </div>
+          <ExternalChatSidebar
+            chats={data.externalChats || []}
+            error={externalError}
+            onOpen={openExternal}
+            onViewAll={() => {
+              if (attachmentCountRef.current > 0) {
+                canOpenExternal();
+                return;
+              }
+              setPage("chats");
+              setExternalFocusRequest((n) => n + 1);
+            }}
+          />
         </div>
         <div className="sidebar-bottom">
           <button
@@ -662,6 +761,7 @@ export default function App() {
                     settings={() => setPage("settings")}
                     changes={() => setPage("changes")}
                     notify={notify}
+                    onAttachmentsChange={attachmentsChanged}
                   />
                 )}
                 {page === "settings" && <SettingsPage {...shared} />}{" "}
@@ -725,8 +825,8 @@ export default function App() {
                   <div className="page">
                     <div className="page-heading">
                       <div>
-                        <h1>Your conversations</h1>
-                        <p>Saved sessions across your projects.</p>
+                        <h1>Desynced chats</h1>
+                        <p>Conversations saved in Desynced.</p>
                       </div>
                       <button className="button primary" onClick={newSession}>
                         <Plus size={16} />
@@ -770,6 +870,13 @@ export default function App() {
                         }
                       />
                     )}
+                    <ExternalChatsSection
+                      chats={data.externalChats || []}
+                      onOpen={openExternal}
+                      onRefresh={() => void refreshExternal()}
+                      busy={externalRefreshing}
+                      error={externalError}
+                    />
                   </div>
                 )}
               </div>
@@ -804,6 +911,23 @@ export default function App() {
           )}
         </div>
       </main>
+      {externalPreview && (
+        <ExternalChatDialog
+          key={externalPreview.id}
+          chat={externalPreview}
+          data={data}
+          currentProjectId={projectId}
+          currentProviderId={providerId}
+          close={() => setExternalPreview(null)}
+          canContinue={canOpenExternal}
+          refresh={refresh}
+          onContinue={(copied) => {
+            if (!canOpenExternal()) return;
+            setExternalPreview(null);
+            selectSession(copied);
+          }}
+        />
+      )}
       {toast && (
         <div
           className={`toast ${toast.error ? "error" : ""}`}

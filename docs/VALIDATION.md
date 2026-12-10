@@ -4,7 +4,7 @@
 
 Checks run in the development environment on macOS Apple Silicon. Local contract fixtures use generated data and disposable temporary directories. No external model keys or real IDA server were supplied.
 
-Verified on 2026-12-09: 35 native tests and 12 frontend tests passed. Strict TypeScript/production builds and the native Tauri check passed. The macOS `.app` was launched; opening the real project folder and retrieving `EPROCESS` references through native IPC/SQLite were verified. An unsigned Apple Silicon development `.app` and DMG were produced. Windows CI is configured, but has not run in this local session.
+Validation results are recorded by increment below. The latest local suites pass 79 native tests and 35 frontend tests, with strict TypeScript/production build, native desktop compilation and all-target clippy with warnings denied. Windows EXE/MSI build and install/launch evidence is tied to each linked CI artifact. External provider accounts and the physical Hyper-V/driver matrix remain separate live checks.
 
 ## Native tests
 
@@ -85,3 +85,21 @@ Dispatch uses the existing engine and approval queue. Its real loopback HTTP tes
 The rebuilt native app's Dispatch settings page was inspected and left off. The phone connection page was inspected at a 390×844 viewport using a loopback-only static preview; the preview was stopped afterward. Real HTTP behavior is covered separately by the integration tests. The final Apple Silicon app and DMG were rebuilt, and the DMG checksum was verified.
 
 Remaining live acceptance: a physical phone and private-VPN connection; an external provider account; Windows Credential Manager user workflows; Windows desktop input on the user's display configuration; and the Hyper-V/driver-crash matrix above. A hosted Windows build and installer smoke test do not establish that a particular driver, guest image or hypervisor experiment is safe or correct.
+
+
+## Reversing workbench and motion (December 9, 2026)
+
+Source commit `5aef34c` adds the read-only binary inspector, exact 64-bit address calculations, saved workflow prompts and reduced-motion-aware interface feedback. The macOS core suite passed 62 tests; Windows release CI passed 61 platform-applicable tests. All 25 frontend tests, strict TypeScript/production build and all-target clippy with warnings denied passed. Frontend checks used a fresh installation of the unchanged lockfile and bundled official Node 24 after workers in the existing local dependency installation stalled before executing tests.
+
+Binary fixtures cover PE32/PE32+, imports, exports/forwarders, PDB identity, raw/RVA boundaries, overflowing and overlapping ranges, virtual section tails, malformed metadata, bounded strings/hex and explicit entropy sampling. Workflow checks cover persistence and validation; the UI verifies draft preparation without execution and exact calculations beyond JavaScript's safe integer range.
+
+Both macOS and Windows CI passed. The Windows job built EXE/MSI installers and the installed EXE opened a native window with bundled Node 24. The [Windows artifact for this increment](https://github.com/bigmoneymoves3214-gif/Desynced-Code/actions/runs/48448386795/artifacts/16354859211) was downloaded; its archive digest and every file in SHA256SUMS were verified. These packages are unsigned. This does not extend the physical Windows/Hyper-V/driver acceptance evidence above.
+
+
+## Local conversation continuation (December 9, 2026)
+
+Desynced now discovers locally persisted Codex and Claude Code main chats at startup and periodically, displays them separately, previews visible text offline and creates an idle Desynced copy only after project/provider selection. Original files remain untouched. Imported copies contain fresh message IDs and no historical tools, images, pending commands, skills or VM target. Copy links survive archival moves and cache eviction; the session, messages and link are committed in one SQLite transaction.
+
+All 79 native tests and 35 frontend tests pass, as do strict TypeScript/production build, native desktop compilation and all-target clippy with warnings denied. Generated local fixtures cover mixed Codex formats, canonical/fallback rollback isolation, first physical source identity, hidden/internal sessions, display-restricted content updates, Claude main branches and sibling blocks, retractions, compaction exclusions, unsupported mutations/modes, cycles and missing parents, source replacement, symlinks, size/line limits, index-only renaming and duplicate-copy prevention. A forced SQLite write failure verifies atomic rollback.
+
+The UI tests verify separate categories and brand icons, safe plain-text preview, explicit import without starting the engine, existing-copy reuse, preview-only sources, warnings/errors, provider/project selection, stable modal focus and pending/loaded attachment preservation. A browser inspection at 1000×640 confirmed that the sidebar's middle region scrolls, Settings remains visible and View all reaches the external-history section. Preview and parser fixtures do not establish live provider continuation or compatibility with every historical/future source-log schema. Limits and supported directories are documented in [EXTERNAL-CHATS.md](EXTERNAL-CHATS.md).

@@ -63,6 +63,7 @@ export function Chat({
   settings,
   changes,
   notify,
+  onAttachmentsChange,
 }: {
   data: Bootstrap;
   project?: Project;
@@ -87,11 +88,13 @@ export function Chat({
   settings: () => void;
   changes: () => void;
   notify: (s: string, error?: boolean) => void;
+  onAttachmentsChange?: (count: number) => void;
 }) {
   const bottom = useRef<HTMLDivElement>(null),
     input = useRef<HTMLTextAreaElement>(null),
     files = useRef<HTMLInputElement>(null),
     [attachments, setAttachments] = useState<Attachment[]>([]),
+    [attaching, setAttaching] = useState(0),
     [sending, setSending] = useState(false),
     [permissionBusy, setPermissionBusy] = useState(false),
     [skillBusy, setSkillBusy] = useState(false),
@@ -136,26 +139,43 @@ export function Chat({
       input.current.style.height = `${Math.min(input.current.scrollHeight, 210)}px`;
     }
   }, [draft]);
+  useEffect(() => {
+    onAttachmentsChange?.(attachments.length + attaching);
+  }, [attachments.length, attaching, onAttachmentsChange]);
+  useEffect(
+    () => () => {
+      onAttachmentsChange?.(0);
+    },
+    [onAttachmentsChange],
+  );
   const attach = async (list: FileList | null) => {
     if (!list) return;
-    for (const file of Array.from(list).slice(0, 5)) {
-      if (file.size > 512 * 1024) {
-        notify(`${file.name} exceeds the 512 KiB attachment limit.`, true);
-        continue;
+    onAttachmentsChange?.(attachments.length + attaching + 1);
+    setAttaching((count) => count + 1);
+    try {
+      for (const file of Array.from(list).slice(0, 5)) {
+        if (file.size > 512 * 1024) {
+          notify(`${file.name} exceeds the 512 KiB attachment limit.`, true);
+          continue;
+        }
+        if (file.type.startsWith("image/") || file.type.includes("pdf")) {
+          notify(
+            "This build accepts text/code attachments. Image and PDF context are planned.",
+            true,
+          );
+          continue;
+        }
+        const text = await file.text();
+        if (text.includes("\0")) {
+          notify(`${file.name} is not a text file.`, true);
+          continue;
+        }
+        setAttachments((a) => [...a, { name: file.name, text }].slice(0, 5));
       }
-      if (file.type.startsWith("image/") || file.type.includes("pdf")) {
-        notify(
-          "This build accepts text/code attachments. Image and PDF context are planned.",
-          true,
-        );
-        continue;
-      }
-      const text = await file.text();
-      if (text.includes("\0")) {
-        notify(`${file.name} is not a text file.`, true);
-        continue;
-      }
-      setAttachments((a) => [...a, { name: file.name, text }].slice(0, 5));
+    } catch (error) {
+      notify(String(error), true);
+    } finally {
+      setAttaching((count) => Math.max(0, count - 1));
     }
   };
   const submit = async () => {

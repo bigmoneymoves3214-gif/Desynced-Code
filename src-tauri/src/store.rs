@@ -46,6 +46,23 @@ impl Store {
             .map_err(|e| e.to_string())?;
         Ok(())
     }
+    /// Commit an imported conversation and its source link as one unit.
+    pub fn put_batch(&self, records: Vec<(String, String, serde_json::Value)>) -> Result<()> {
+        let mut db = self.db.lock().map_err(|e| e.to_string())?;
+        let tx = db.transaction().map_err(|e| e.to_string())?;
+        for (kind, id, value) in records {
+            tx.execute(
+                "INSERT OR REPLACE INTO records VALUES (?1,?2,?3)",
+                params![
+                    kind,
+                    id,
+                    serde_json::to_string(&value).map_err(|e| e.to_string())?
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        tx.commit().map_err(|e| e.to_string())
+    }
     pub fn list<T: DeserializeOwned>(&self, kind: &str) -> Result<Vec<T>> {
         let db = self.db.lock().map_err(|e| e.to_string())?;
         let mut stmt = db
@@ -242,5 +259,28 @@ mod tests {
                 .unwrap(),
             "Desynced"
         );
+    }
+    #[test]
+    fn imported_record_batches_roll_back_on_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("batch.db")).unwrap();
+        store.db.lock().unwrap().execute_batch("CREATE TRIGGER reject_test_import BEFORE INSERT ON records WHEN NEW.id='reject' BEGIN SELECT RAISE(ABORT,'test rejection'); END;").unwrap();
+        let batch = vec![
+            (
+                "message".into(),
+                "first".into(),
+                serde_json::json!({"content":"first"}),
+            ),
+            (
+                "message".into(),
+                "reject".into(),
+                serde_json::json!({"content":"second"}),
+            ),
+        ];
+        assert!(store.put_batch(batch).is_err());
+        assert!(store
+            .list::<serde_json::Value>("message")
+            .unwrap()
+            .is_empty());
     }
 }

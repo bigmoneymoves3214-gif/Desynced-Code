@@ -33,6 +33,7 @@ Keys are stored with `keyring` in macOS Keychain or Windows Credential Manager. 
 
 ## What works
 
+- [Local Codex and Claude Code chat discovery](docs/EXTERNAL-CHATS.md), a separate other-apps section, offline previews and explicit continuation in a Desynced copy.
 - A local [reversing workbench](docs/REVERSING-TOOLS.md): PE metadata, hashes, imports/exports, PDB identity, hex/strings views, exact 64-bit address conversions, and reusable debugging workflow drafts. The agent can use the same read-only binary tools inside its workspace.
 - Subtle page/dialog/menu motion and control feedback, with operating-system reduced-motion support and stable streamed text.
 - Local projects; persisted conversations; rename/delete/search; model selection per session and changes between runs; text/code attachments; Markdown and code highlighting.
