@@ -1,3 +1,4 @@
+import { ToolLabel } from "./components/McpBrand";
 import {
   phoneRequest,
   phoneState,
@@ -1274,7 +1275,9 @@ export default function App() {
                 <TerminalSquare size={20} />
               </span>
               <div>
-                <strong>{approval.tool.replaceAll("_", " ")}</strong>
+                <strong>
+                  <ToolLabel name={approval.tool} />
+                </strong>
                 <p>
                   {["execute_command"].includes(approval.tool)
                     ? "Runs on your computer outside an OS sandbox."

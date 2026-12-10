@@ -829,3 +829,14 @@ a:focus-visible {
   line-height: 1.4;
   color: #aaa;
 }
+
+.uc-brand-icon {
+  flex: none;
+  object-fit: contain;
+  vertical-align: middle;
+}
+.uc-tool-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}

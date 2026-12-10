@@ -1,3 +1,6 @@
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { createServer } from '../src/server.js';
 import { projectZip } from './fixtures/archive.js';
 import { readDownload } from '../src/site/download-contents.js';
 import test from 'node:test';
@@ -93,7 +96,9 @@ test(
           ? '<nav><a href="/forum/login.php?do=logout">Log out</a></nav><h1>Fixture forum</h1>'
           : state === 'guest'
             ? '<input name="vb_login_username">'
-            : '<h1>Temporarily unavailable</h1>';
+             : state === 'verification'
+              ? '<title>Just a moment…</title><div id="challenge-stage"></div>'
+              : '<h1>Temporarily unavailable</h1>';
       return route.fulfill({ contentType: 'text/html', body });
     });
     t.mock.method(
@@ -134,6 +139,17 @@ test(
     const search = await client.search({ query: 'workspace setup' });
     assert.equal(search.source, 'forum-search');
     assert.equal(search.hits[0]?.title, 'Workspace setup');
+    const rpc = new Client({ name: 'session-regression', version: '1' });
+    const mcp = createServer(client, client.cfg);
+    const [local, peer] = InMemoryTransport.createLinkedPair();
+    await Promise.all([rpc.connect(local), mcp.connect(peer)]);
+    t.after(async () => { await rpc.close(); await mcp.close(); });
+    const status = await rpc.callTool({ name: 'uc_status', arguments: { refresh: true } });
+    assert.equal(status.isError, undefined);
+    assert.deepEqual(status.structuredContent, { loggedIn: true, connector: 'chrome', authSource: 'chrome' });
+    const report = JSON.stringify(status.content);
+    assert.match(report, /Session: logged in with regular Chrome/);
+    assert.doesNotMatch(report, /cookies|headless|separate profile/i);
     const attachment = await client.download('file:77');
     assert.equal(attachment.via, 'browser');
     assert.equal(attachment.contents.files.length, 3);
@@ -149,7 +165,7 @@ test(
       client.download(
         'https://www.unknowncheats.me/forum/attachments/unavailable.zip',
       ),
-      /forum access/,
+      /HTTP 403/,
     );
     await assert.rejects(
       client.download('file:77', { maxBytes: 10 }),
@@ -161,6 +177,8 @@ test(
       loggedIn: false,
       source: 'guest',
     });
+    state = 'verification';
+    assert.deepEqual(await client.authState(), { loggedIn: false, source: 'verification' });
     state = 'unknown';
     assert.deepEqual(await client.authState(true), {
       loggedIn: false,

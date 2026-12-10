@@ -1,3 +1,4 @@
+import { UnknownCheatsIcon } from "./McpBrand";
 import type { Bootstrap, ChatControls, AgentEvent } from "../lib/types";
 import { remote } from "../lib/dispatch";
 import { X } from "../lib/icons";
@@ -76,7 +77,7 @@ export function ControlsPanel({
           {data.servers.length ? (
             data.servers.map((s) => (
               <p key={s.id}>
-                {s.name}{" "}
+                {s.id === "uc-forum" && <UnknownCheatsIcon />} {s.name}{" "}
                 <small>
                   {data.connectedServers.includes(s.id)
                     ? "Connected"

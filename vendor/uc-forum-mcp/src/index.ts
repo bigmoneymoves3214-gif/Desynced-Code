@@ -52,10 +52,8 @@ async function serve(): Promise<void> {
 
   await server.connect(transport);
   log.info('MCP server ready on stdio', {
-    browserMode: cfg.browserMode,
-    headless: cfg.headless,
+    connector: client.connector,
     dataDir: cfg.dataDir,
-    loggedIn: client.cookies.hasSession(),
   });
 }
 
@@ -71,7 +69,7 @@ async function login(): Promise<number> {
       return 1;
     }
     console.log(`Logged in${result.username ? ` as ${result.username}` : ''}.`);
-    console.log(`Saved ${result.cookieCount} cookie(s) to ${result.cookieFile}.`);
+    if (result.browser === 'separate') console.log(`Saved ${result.cookieCount} cookie(s) to ${result.cookieFile}.`);
     return 0;
   } finally {
     await client.close();
@@ -91,16 +89,18 @@ async function status(): Promise<number> {
           loggedIn: state.loggedIn,
           username: state.username,
           authSource: state.source,
-          cookies: client.cookies.size,
-          hasSessionCookie: client.cookies.hasSession(),
-          browserMode: cfg.browserMode,
-          headless: cfg.headless,
+          connector: client.connector,
+          ...(client.connector === 'separate' ? {
+            cookies: client.cookies.size,
+            hasSessionCookie: client.cookies.hasSession(),
+            browserMode: cfg.browserMode,
+            headless: cfg.headless,
+            cookieFile: cfg.cookieFile,
+            profileDir: cfg.profileDir,
+          } : {}),
           dataDir: cfg.dataDir,
           downloadDir: cfg.downloadDir,
-          cookieFile: cfg.cookieFile,
-          profileDir: cfg.profileDir,
-          ...(cfg.cdpUrl ? { cdpUrl: cfg.cdpUrl } : {}),
-          userAgent: cfg.userAgent,
+
           indexedThreads: client.index.size,
           virusTotal: Boolean(cfg.virusTotalApiKey),
         },

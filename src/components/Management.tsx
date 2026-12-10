@@ -1,3 +1,4 @@
+import { UnknownCheatsIcon } from "./McpBrand";
 import { Choice } from "./Choice";
 import { useEffect, useState } from "react";
 import {
@@ -528,7 +529,11 @@ export function MCP({ data, refresh, notify }: Shared) {
             return (
               <article className="server-card" key={c.id}>
                 <div className="server-icon">
-                  <Network size={22} />
+                  {c.id === "uc-forum" ? (
+                    <UnknownCheatsIcon size={22} />
+                  ) : (
+                    <Network size={22} />
+                  )}
                 </div>
                 <div className="server-info">
                   <h3>

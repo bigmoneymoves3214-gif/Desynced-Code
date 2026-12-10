@@ -208,17 +208,18 @@ impl McpManager {
             .await
             .map_err(|_| "UnknownCheats session verification timed out; sign in from MCP servers")?
             .map_err(|_| "Could not verify the UnknownCheats session")?;
-            let verified = serde_json::to_value(status).map_err(|e| e.to_string())?["content"]
-                .as_array()
-                .is_some_and(|items| {
-                    items.iter().any(|item| {
-                        item["text"]
-                            .as_str()
-                            .is_some_and(|s| s.starts_with("Session: logged in"))
-                    })
-                });
-            if !verified {
-                return Err("Open MCP servers → UnknownCheats → Connect Chrome to check your forum session.".into());
+            let report = serde_json::to_value(status).map_err(|e| e.to_string())?;
+            let summary = report
+                .pointer("/content/0/text")
+                .and_then(Value::as_str)
+                .and_then(|s| s.lines().next())
+                .unwrap_or("Could not verify the UnknownCheats session.");
+            let verified = report
+                .pointer("/structuredContent/loggedIn")
+                .and_then(Value::as_bool)
+                .unwrap_or_else(|| summary.starts_with("Session: logged in"));
+            if report["isError"] == true || !verified {
+                return Err(summary.chars().take(500).collect());
             }
         }
         let params = CallToolRequestParam {

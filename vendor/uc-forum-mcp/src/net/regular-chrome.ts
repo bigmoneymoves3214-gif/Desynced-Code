@@ -131,13 +131,15 @@ export class RegularChrome {
 
   // Check the forum's own account controls. No profile cookies or passwords
   // leave Chrome. Only the tab created by this connector is inspected.
-  private async account(): Promise<'member' | 'guest' | 'unverified'> {
+  private async account(): Promise<'member' | 'guest' | 'unverified' | 'verification'> {
     return this.page.evaluate((base) => {
       if (
         location.origin !== new URL(base).origin ||
         !location.pathname.startsWith('/forum/')
       )
         return 'unverified';
+      if (/^just a moment|checking your browser/i.test(document.title) ||
+          document.querySelector('#challenge-running, #challenge-stage')) return 'verification';
       if (
         document.querySelector(
           'input[name="vb_login_username"], form[action*="login.php?do=login"] input[type="password"]',
@@ -161,10 +163,12 @@ export class RegularChrome {
   check(waitForUserMs = 0) {
     return this.queued(async () => {
       await this.page.goto(HOME, { waitUntil: 'domcontentloaded' });
-      const deadline = Date.now() + waitForUserMs;
+      // Account navigation can render after DOMContentLoaded. Give it time to
+      // appear on a normal status check, leaving interactive checks to the user.
+      const deadline = Date.now() + (waitForUserMs || 4000);
       for (;;) {
         const state = await this.account().catch(() => 'unverified' as const);
-        if (state === 'member' || Date.now() >= deadline || !this.connected)
+        if (state === 'member' || (!waitForUserMs && state !== 'unverified') || Date.now() >= deadline || !this.connected)
           return state;
         await new Promise((resolve) => setTimeout(resolve, 500));
       }
@@ -289,7 +293,9 @@ export class RegularChrome {
           ) {
             await response.body?.cancel();
             throw Error(
-              'Chrome could not download this attachment. Check your forum access.',
+              response.status === 200
+                ? 'The forum returned a web page instead of an attachment. Check the file listing in Chrome.'
+                : 'The forum returned HTTP ' + response.status + ' for this attachment. Check the file listing in Chrome.',
             );
           }
           if (Number(response.headers.get('content-length')) > maxBytes) {

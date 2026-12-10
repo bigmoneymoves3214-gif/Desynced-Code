@@ -54,7 +54,7 @@ export interface PageResult {
 export interface AuthState {
   loggedIn: boolean;
   username?: string;
-  source: 'chrome' | 'page' | 'cookie' | 'guest' | 'unverified';
+  source: 'chrome' | 'page' | 'cookie' | 'guest' | 'unverified' | 'verification';
 }
 
 export type SearchSort = 'relevance' | 'newest' | 'replies' | 'views';
@@ -177,6 +177,10 @@ export class UcClient {
   private useChrome = false;
   private chrome?: RegularChrome;
   private openingChrome?: Promise<RegularChrome>;
+  get connector(): 'chrome' | 'separate' {
+    return this.useChrome ? 'chrome' : 'separate';
+  }
+
   private async regularChrome(): Promise<RegularChrome> {
     if (this.chrome?.connected) return this.chrome;
     if (!this.openingChrome) {
@@ -244,10 +248,10 @@ export class UcClient {
   }> {
     const info = { cookieCount: this.cookies.size, cookieFile: this.cfg.cookieFile, browser };
     if (browser === 'chrome') {
+      if (!this.useChrome) await this.rememberBrowser('chrome');
       const regular = await this.regularChrome();
       const member = await regular.check(timeoutMs) === 'member';
       if (member) {
-        await this.rememberBrowser('chrome');
         await this.closeBrowser();
         this.authCache = { loggedIn: true, source: 'chrome' };
         this.authCacheAt = Date.now();
@@ -295,7 +299,7 @@ export class UcClient {
 
   async authState(force = false): Promise<AuthState> {
     if (this.useChrome) {
-      if (!force && this.chrome?.connected && this.authCache && Date.now() - this.authCacheAt < 60_000) {
+      if (!force && this.chrome?.connected && this.authCache?.loggedIn && Date.now() - this.authCacheAt < 60_000) {
         return this.authCache;
       }
       const state = await (await this.regularChrome()).check();

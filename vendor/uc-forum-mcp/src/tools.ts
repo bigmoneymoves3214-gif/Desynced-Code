@@ -4,7 +4,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { Config } from './config.js';
 import { UcError } from './errors.js';
-import type { DownloadResult, SearchResult, ThreadResult, UcClient } from './site/client.js';
+import type { AuthState, DownloadResult, SearchResult, ThreadResult, UcClient } from './site/client.js';
 import type { ForumCatalogEntry } from './site/parse/forum.js';
 import { formatBytes } from './site/files.js';
 
@@ -18,6 +18,14 @@ function fail(error: unknown) {
   const message = error instanceof Error ? error.message : String(error);
   const hint = error instanceof UcError && error.hint ? `\n\nHint: ${error.hint}` : '';
   return { isError: true, content: [{ type: 'text' as const, text: `${message}${hint}` }] };
+}
+
+function sessionSummary(state: AuthState, connector: 'chrome' | 'separate') {
+  const profile = connector === 'chrome' ? 'regular Chrome' : 'the separate forum profile';
+  if (state.loggedIn) return `Session: logged in with ${profile}`;
+  if (state.source === 'verification') return `Session: the forum is asking for browser verification in ${profile}. Open Connect Chrome to complete it.`;
+  if (state.source === 'unverified') return `Session: could not verify the forum account in ${profile}. Use Check session to retry.`;
+  return `Session: guest in ${profile}. Open MCP servers → UnknownCheats → Connect Chrome, or choose Use separate sign-in for the dedicated profile.`;
 }
 
 function formatSearch(result: SearchResult, query: string): string {
@@ -421,7 +429,7 @@ export function registerTools(server: McpServer, client: UcClient, cfg: Config):
     {
       title: 'UnknownCheats MCP status',
       description:
-        'Reports whether a session is active, browser settings, cookie count, local index size, download directory and whether VirusTotal lookups are configured.',
+        'Checks the active forum connector and reports account verification and the download directory. Individual attachment access is determined by the forum response to uc_download.',
       inputSchema: { refresh: z.boolean().optional() },
       annotations: READ_ONLY,
     },
@@ -429,18 +437,21 @@ export function registerTools(server: McpServer, client: UcClient, cfg: Config):
       try {
         const state = await client.authState(args.refresh === true);
         const lines = [
-          `Session: ${state.loggedIn ? `logged in${state.username ? ` as ${state.username}` : ''}` : (state.source === 'unverified' ? 'could not verify the forum session' : 'guest (sign in required)')}`,
+          sessionSummary(state, client.connector),
           `Auth source: ${state.source}`,
-          `Cookies: ${client.cookies.size} (session cookie: ${client.cookies.hasSession() ? 'yes' : 'no'})`,
-          `Browser: mode=${cfg.browserMode}, headless=${cfg.headless}, profile=${cfg.profileDir}`,
-          ...(cfg.cdpUrl ? [`CDP: ${cfg.cdpUrl}`] : []),
-          `User agent: ${cfg.userAgent}`,
+          ...(client.connector === 'chrome'
+            ? ['Attachment requests use the connected regular Chrome tab.']
+            : [`Browser: mode=${cfg.browserMode}, headless=${cfg.headless}, profile=${cfg.profileDir}`,
+               `Separate profile cookies: ${client.cookies.size} (session cookie: ${client.cookies.hasSession() ? 'yes' : 'no'})`]),
           `Local index: ${client.index.size} thread(s)`,
           `Downloads: ${cfg.downloadDir}`,
           `Download cap: ${Math.round(cfg.maxDownloadBytes / 1024 / 1024)} MB`,
           `VirusTotal lookups: ${cfg.virusTotalApiKey ? 'enabled' : 'disabled (set VIRUSTOTAL_API_KEY)'}`,
         ];
-        return ok(lines.join('\n'));
+        return {
+          ...ok(lines.join('\n')),
+          structuredContent: { loggedIn: state.loggedIn, connector: client.connector, authSource: state.source },
+        };
       } catch (error) {
         return fail(error);
       }

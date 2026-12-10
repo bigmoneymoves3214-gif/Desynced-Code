@@ -1,3 +1,4 @@
+import { ToolLabel } from "./McpBrand";
 import { ChatHistory } from "./ChatHistory";
 import { commands, ControlsPanel } from "./ChatCommands";
 import { remote } from "../lib/dispatch";
@@ -146,6 +147,17 @@ export function Chat({
     hasMessages = messages.some(
       (m) => m.role === "user" || m.role === "assistant",
     );
+  const lastOperation = active
+    ? events
+        .filter((e) =>
+          ["toolStart", "toolEnd", "iteration", "status"].includes(e.kind),
+        )
+        .at(-1)
+    : undefined;
+  const currentTool =
+    lastOperation?.kind === "toolStart"
+      ? String(lastOperation.data.name || "")
+      : "";
   const output = events
     .filter((e) => e.kind === "terminal")
     .map((e) => String(e.data.text || ""))
@@ -465,7 +477,9 @@ export function Chat({
                                 ) : (
                                   <Square size={12} />
                                 )}
-                                <span>{t.name.replaceAll("_", " ")}</span>
+                                <span>
+                                  <ToolLabel name={t.name} />
+                                </span>
                                 <code>
                                   {typeof t.arguments.path === "string"
                                     ? t.arguments.path
@@ -567,9 +581,13 @@ export function Chat({
               {active ? (
                 <>
                   <span className="status-dot running" />
-                  {session?.status === "approval"
-                    ? "Approval needed"
-                    : "Agent working"}
+                  {session?.status === "approval" ? (
+                    "Approval needed"
+                  ) : currentTool ? (
+                    <ToolLabel name={currentTool} />
+                  ) : (
+                    "Agent working"
+                  )}
                 </>
               ) : session?.status === "completed" ? (
                 <>
@@ -1186,19 +1204,21 @@ export function Activity({
                 </span>
                 <div>
                   <strong>
-                    {e.kind === "toolStart"
-                      ? String(e.data.name).replaceAll("_", " ")
-                      : e.kind === "toolEnd"
-                        ? "Tool finished"
-                        : e.kind === "iteration"
-                          ? `Step ${e.data.iteration}`
-                          : e.kind === "change"
-                            ? String(e.data.path)
-                            : e.kind === "knowledge"
-                              ? "Knowledge retrieved"
-                              : e.kind === "verification"
-                                ? "Verification needed"
-                                : String(e.data.status)}
+                    {e.kind === "toolStart" ? (
+                      <ToolLabel name={String(e.data.name)} />
+                    ) : e.kind === "toolEnd" ? (
+                      "Tool finished"
+                    ) : e.kind === "iteration" ? (
+                      `Step ${e.data.iteration}`
+                    ) : e.kind === "change" ? (
+                      String(e.data.path)
+                    ) : e.kind === "knowledge" ? (
+                      "Knowledge retrieved"
+                    ) : e.kind === "verification" ? (
+                      "Verification needed"
+                    ) : (
+                      String(e.data.status)
+                    )}
                   </strong>
                   <span>
                     {new Date(e.createdAt * 1000).toLocaleTimeString([], {
