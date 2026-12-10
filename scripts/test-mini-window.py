@@ -1,8 +1,21 @@
 """Exercise the installed Mini window using the isolated Windows smoke-test profile."""
 import ctypes
 from ctypes import wintypes
+import json
+from pathlib import Path
+import sqlite3
 import sys
 import time
+
+if sys.argv[1] == "seed":
+    database = Path(sys.argv[2]) / "desynced.db"
+    if database.exists():
+        raise RuntimeError("The Mini fixture requires a new database")
+    with sqlite3.connect(database) as db:
+        db.execute("CREATE TABLE records(kind TEXT NOT NULL,id TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(kind,id))")
+        prefs = {"visibility": "always", "corner": "bottom-right", "alwaysOnTop": True, "shortcut": ""}
+        db.execute("INSERT INTO records VALUES ('setting','mini',?)", (json.dumps(prefs),))
+    sys.exit(0)
 
 pid = int(sys.argv[1])
 ui = ctypes.windll.user32
