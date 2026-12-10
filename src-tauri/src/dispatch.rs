@@ -111,7 +111,8 @@ impl Dispatch {
                             }
                         }
                     }
-                } else if event.kind == "message"
+                } else if event.kind == "deltaReset"
+                    || event.kind == "message"
                     || event.kind == "status"
                         && !matches!(event.data["status"].as_str(), Some("running" | "approval"))
                 {
@@ -261,6 +262,10 @@ impl Dispatch {
             .route("/api/chats/{id}", get(chat))
             .route("/api/chats/{id}/prompt", post(prompt))
             .route("/api/chats/{id}/stop", post(stop))
+            .route("/api/chats/{id}/queue", post(queue_action))
+            .route("/api/chats/{id}/goal", post(goal_action))
+            .route("/api/chats/{id}/history", post(history_action))
+            .route("/api/chats/{id}/link", post(link_preview))
             .route("/api/approvals", post(approve))
             .route("/api/changes/{id}", get(change))
             .route("/api/logout", post(logout))
@@ -429,6 +434,7 @@ async fn pair(State(d): State<Arc<Dispatch>>, Json(body): Json<Value>) -> Respon
     response
 }
 async fn state(State(d): State<Arc<Dispatch>>) -> Response {
+    let connected = d.engine.mcp.statuses().await;
     result((|| {
         let projects = d
             .engine
@@ -445,7 +451,7 @@ async fn state(State(d): State<Arc<Dispatch>>) -> Response {
             .map(|p| json!({"id":p.id,"name":p.name,"kind":p.kind,"model":p.model,"contextWindow":p.capabilities.context_window}))
             .collect::<Vec<_>>();
         Ok(
-            json!({"projects":projects,"providers":providers,"sessions":d.engine.store.list::<Session>("session")?,"permissionMode":d.engine.store.get::<String>("setting","permissionMode").unwrap_or("ask".into())}),
+            json!({"mcp":d.engine.store.list::<crate::mcp::ServerConfig>("mcp")?.iter().map(|s|json!({"id":s.id,"name":s.name,"connected":connected.contains(&s.id)})).collect::<Vec<_>>(),"projects":projects,"providers":providers,"sessions":d.engine.store.list::<Session>("session")?,"permissionMode":d.engine.store.get::<String>("setting","permissionMode").unwrap_or("ask".into())}),
         )
     })())
 }
@@ -491,7 +497,7 @@ async fn chat(State(d): State<Arc<Dispatch>>, Path(id): Path<String>) -> Respons
             .store
             .list::<Change>("change")?
             .into_iter()
-            .filter(|c| c.session_id == id)
+            .filter(|c| c.session_id == id && !c.hidden_from_chat)
             .map(|c| json!({"id":c.id,"path":c.path,"status":c.status}))
             .collect::<Vec<_>>();
         let preview = d
@@ -518,7 +524,7 @@ async fn chat(State(d): State<Arc<Dispatch>>, Path(id): Path<String>) -> Respons
             .collect::<Vec<_>>();
         // Avoid sending screenshot payloads, tool arguments or provider internals in the transcript.
         Ok(
-            json!({"session":s,"messages":transcript,"activity":d.engine.store.dispatch_activity(&id)?,"preview":preview,"error":error,"approvals":approvals,"changes":changes}),
+            json!({"session":s,"controls":d.engine.chat_controls(&id)?,"messages":transcript,"activity":d.engine.store.dispatch_activity(&id)?,"preview":preview,"error":error,"approvals":approvals,"changes":changes}),
         )
     })())
 }
@@ -530,13 +536,64 @@ async fn prompt(
     result((|| {
         let text = body["prompt"].as_str().unwrap_or_default();
         d.engine.start(id.clone(), text.into(), d.sink())?;
-        if let Ok(messages) = d.engine.store.messages(&id) {
-            if let Some(message) = messages.into_iter().rev().find(|m| m.role == "user") {
-                emit(&d.upstream, &id, "message", json!(message));
-            }
-        }
-        Ok(json!({"started":true}))
+        Ok(json!({"started":true,"controls":d.engine.chat_controls(&id)?}))
     })())
+}
+async fn link_preview(
+    State(d): State<Arc<Dispatch>>,
+    Path(id): Path<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    result((|| {
+        let s: Session = d.engine.store.get("session", &id)?;
+        crate::chat_links::preview(
+            &d.engine.store,
+            &s.project_id,
+            body["href"].as_str().ok_or("Missing link")?,
+        )
+    })())
+}
+async fn history_action(
+    State(d): State<Arc<Dispatch>>,
+    Path(id): Path<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    let value = crate::history::action(
+        &d.engine,
+        &id,
+        body["message"].as_str().unwrap_or(""),
+        body["mode"].as_str().unwrap_or(""),
+        body["token"].as_str().unwrap_or(""),
+        body["files"].as_bool().unwrap_or(false),
+    );
+    if value.is_ok() && body["mode"] != "preview" {
+        emit(&d.upstream, &id, "historyChanged", json!({}));
+    }
+    result(value)
+}
+async fn queue_action(
+    State(d): State<Arc<Dispatch>>,
+    Path(id): Path<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    result(d.engine.queue_action(
+        &id,
+        body["item"].as_str().unwrap_or(""),
+        body["action"].as_str().unwrap_or(""),
+        d.sink(),
+    ))
+}
+async fn goal_action(
+    State(d): State<Arc<Dispatch>>,
+    Path(id): Path<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    result(d.engine.goal_action(
+        &id,
+        body["action"].as_str().unwrap_or(""),
+        body["text"].as_str().unwrap_or(""),
+        d.sink(),
+    ))
 }
 async fn stop(State(d): State<Arc<Dispatch>>, Path(id): Path<String>) -> Response {
     result(d.engine.cancel(&id).map(|_| json!(true)))
@@ -866,6 +923,7 @@ mod tests {
         let unrelated = Message::new("another-chat", "user", "other project context".into());
         store.put("message", &unrelated.id, &unrelated).unwrap();
         let change = Change {
+            hidden_from_chat: false,
             id: "edit".into(),
             session_id: session.id.clone(),
             path: "hello.txt".into(),

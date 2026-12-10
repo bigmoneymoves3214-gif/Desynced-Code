@@ -198,6 +198,42 @@ pub fn request_body(c: &ProviderConfig, messages: &[Message], tools: &[ToolSchem
         }
     }
 }
+const MAX_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
+const MAX_EVENT_BYTES: usize = 4 * 1024 * 1024;
+
+#[derive(Default)]
+struct EventDecoder {
+    line: Vec<u8>,
+    data: String,
+}
+impl EventDecoder {
+    fn push(&mut self, chunk: &[u8], mut event: impl FnMut(&str) -> Result<()>) -> Result<()> {
+        for part in chunk.split_inclusive(|byte| *byte == b'\n') {
+            if self.line.len() + part.len() > MAX_EVENT_BYTES {
+                return Err("One provider stream line exceeds 4 MiB".into());
+            }
+            self.line.extend_from_slice(part);
+            if !part.ends_with(b"\n") {
+                continue;
+            }
+            let line = std::str::from_utf8(&self.line)
+                .map_err(|_| "Invalid UTF-8 in provider event")?
+                .trim_end_matches(['\r', '\n']);
+            if line.is_empty() && !self.data.is_empty() {
+                event(&self.data)?;
+                self.data.clear();
+            } else if let Some(value) = line.strip_prefix("data:") {
+                if self.data.len() + value.len() + 1 > MAX_EVENT_BYTES {
+                    return Err("One provider stream event exceeds 4 MiB".into());
+                }
+                self.data.push_str(value.strip_prefix(' ').unwrap_or(value));
+                self.data.push('\n');
+            }
+            self.line.clear();
+        }
+        Ok(())
+    }
+}
 #[derive(Default)]
 struct Collector {
     result: Completion,
@@ -418,8 +454,8 @@ impl ModelProvider for HttpProvider {
                 let chunk = tokio::select! {_=cancel.cancelled()=>return Err("Cancelled".into()),chunk=stream.next()=>chunk};
                 let Some(chunk) = chunk else { break };
                 bytes.extend_from_slice(&chunk.map_err(|_| "Provider body interrupted")?);
-                if bytes.len() > 4_000_000 {
-                    return Err("Provider response exceeds the 4 MB limit".into());
+                if bytes.len() > MAX_RESPONSE_BYTES {
+                    return Err("Provider response exceeds the supported response size".into());
                 }
             }
             let v: Value =
@@ -427,51 +463,49 @@ impl ModelProvider for HttpProvider {
             collector.ingest(&c.kind, &v, &delta)?;
         } else {
             let mut stream = response.bytes_stream();
-            let mut pending = Vec::<u8>::new();
-            let mut data = String::new();
+            let mut events = EventDecoder::default();
+            let mut stored_call_bytes = 0usize;
             let mut done = false;
-            let mut total_bytes = 0;
             loop {
                 let chunk = tokio::select! {_=cancel.cancelled()=>return Err("Cancelled".into()),c=stream.next()=>c};
                 let Some(chunk) = chunk else { break };
-                let chunk = chunk.map_err(|_| "Provider stream interrupted")?;
-                total_bytes += chunk.len();
-                pending.extend_from_slice(&chunk);
-                if total_bytes > 4_000_000 {
-                    return Err("Provider stream exceeds the 4 MB limit".into());
-                }
-                if pending.len() > 2_000_000 {
-                    return Err("Provider stream frame exceeds limit".into());
-                }
-                while let Some(end) = pending.iter().position(|b| *b == b'\n') {
-                    let line = String::from_utf8(pending.drain(..=end).collect())
-                        .map_err(|_| "Invalid UTF-8 stream")?;
-                    let line = line.trim_end_matches(['\r', '\n']);
-                    if line.is_empty() {
-                        if !data.is_empty() {
-                            if data.trim() == "[DONE]" {
-                                done = true
-                            } else {
-                                let v: Value =
-                                    serde_json::from_str(&data).map_err(|_| "Invalid SSE JSON")?;
-                                collector.ingest(&c.kind, &v, &delta)?;
-                                if v["type"] == "message_stop"
-                                    || v.pointer("/choices/0/finish_reason")
-                                        .is_some_and(|x| !x.is_null())
-                                    || v.pointer("/candidates/0/finishReason").is_some()
-                                {
-                                    done = true
-                                }
-                            }
-                            data.clear()
+                events.push(&chunk.map_err(|_| "Provider stream interrupted")?, |data| {
+                    if data.trim() == "[DONE]" {
+                        done = true;
+                    } else {
+                        let v: Value =
+                            serde_json::from_str(data).map_err(|_| "Invalid SSE JSON")?;
+                        let previous = collector.result.calls.len();
+                        collector.ingest(&c.kind, &v, &delta)?;
+                        for call in &collector.result.calls[previous..] {
+                            stored_call_bytes +=
+                                serde_json::to_vec(call).map_err(|e| e.to_string())?.len();
                         }
-                    } else if let Some(s) = line.strip_prefix("data:") {
-                        if !data.is_empty() {
-                            data.push('\n')
+                        if stored_call_bytes > MAX_RESPONSE_BYTES
+                            || collector.result.calls.len() > 1024
+                            || collector.result.content.len() > MAX_RESPONSE_BYTES
+                            || collector.calls.len() > 1024
+                            || collector
+                                .calls
+                                .values()
+                                .map(|(id, name, args)| id.len() + name.len() + args.len())
+                                .sum::<usize>()
+                                > MAX_RESPONSE_BYTES
+                        {
+                            return Err(
+                                "Provider output exceeds the supported response size".into()
+                            );
                         }
-                        data.push_str(s.trim_start());
+                        done |= v["type"] == "message_stop"
+                            || v.pointer("/choices/0/finish_reason")
+                                .is_some_and(|v| !v.is_null())
+                            || v.pointer("/candidates/0/finishReason").is_some();
                     }
-                }
+                    Ok(())
+                })?;
+            }
+            if !events.line.is_empty() || !events.data.is_empty() {
+                return Err("Provider stream ended inside an event".into());
             }
             if !done {
                 return Err(

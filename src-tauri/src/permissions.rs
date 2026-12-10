@@ -73,7 +73,8 @@ pub fn needs_approval(tool: &str, mode: &str) -> bool {
         return false;
     }
     match tool {
-        "update_plan"
+        "report_goal"
+        | "update_plan"
         | "list_directory"
         | "read_file"
         | "search_files"

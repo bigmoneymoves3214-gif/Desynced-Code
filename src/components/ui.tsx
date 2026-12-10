@@ -4,9 +4,7 @@ import { X, LoaderCircle } from "../lib/icons";
 export function Mark({ small = false }: { small?: boolean }) {
   return (
     <span className={`brand-mark ${small ? "small" : ""}`} aria-hidden="true">
-      <svg viewBox="0 0 36 40" fill="currentColor">
-        <path d="M7 5h11l9 9v5h-6v-2l-5-5h-3v12h4l4-4h6v4l-9 9H7z" />
-      </svg>
+      <img src="/brands/desynced-mark.svg" alt="" width="100%" height="100%" />
     </span>
   );
 }

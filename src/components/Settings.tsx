@@ -1,3 +1,4 @@
+import { MiniSettings } from "./Mini";
 import { ProviderIcon } from "./ProviderIcon";
 import { WindowsVM } from "./WindowsVM";
 import { DispatchSettings } from "./DispatchSettings";
@@ -224,6 +225,7 @@ export function Settings({ data, refresh, notify }: Props) {
                 Active
               </Badge>
             </div>
+            <MiniSettings notify={notify} />
             <p className="muted">
               Drag the sidebar and activity boundaries to resize your workspace.
               Panel widths and visibility are saved on this device.

@@ -105,6 +105,7 @@ pub fn observed_changes(
             continue;
         }
         let change = Change {
+            hidden_from_chat: false,
             id: id(),
             session_id: session.into(),
             path: relative.clone(),
@@ -168,7 +169,7 @@ pub fn scoped_path(root: &Path, relative: &str) -> Result<PathBuf> {
     }
     Ok(out)
 }
-fn content(path: &Path) -> Result<Option<String>> {
+pub(crate) fn content(path: &Path) -> Result<Option<String>> {
     if !path.exists() {
         return Ok(None);
     }
@@ -226,6 +227,7 @@ pub fn change_file(
         return Err("New content exceeds the file limit".into());
     }
     let mut c = Change {
+        hidden_from_chat: false,
         id: id(),
         session_id: session.into(),
         path: relative.into(),
@@ -371,6 +373,8 @@ fn agent_binary_report(mut value: Value, strings: bool) -> Value {
 }
 pub fn schemas() -> Vec<ToolSchema> {
     vec![
+ ("report_goal","Record verified completion or a concrete blocker for the active chat goal.",json!({"status":{"enum":["completed","blocked"]},"evidence":{"type":"string","minLength":1,"maxLength":2000}}),vec!["status","evidence"]),
+ ("consult_subagents","Ask up to three independent reviewers to summarize supplied material, review code or plan tests. Each receives only its assignment and context and returns findings without tools.",json!({"tasks":{"type":"array","minItems":1,"maxItems":3,"items":{"type":"object","properties":{"task":{"type":"string","minLength":1,"maxLength":2000},"context":{"type":"string","maxLength":16000}},"required":["task","context"],"additionalProperties":false}}}),vec!["tasks"]),
  ("update_plan","Create or update a concise task plan. Keep exactly one step in_progress at a time; mark completed work truthfully.",json!({"steps":{"type":"array","minItems":1,"maxItems":20,"items":{"type":"object","properties":{"text":{"type":"string","maxLength":200},"status":{"type":"string","enum":["pending","in_progress","completed"]}},"required":["text","status"],"additionalProperties":false}}}),vec!["steps"]),
  ("list_directory","List immediate children of a workspace directory",json!({"path":{"type":"string"}}),vec!["path"]),
  ("read_file","Read a UTF-8 file up to 512 KiB",json!({"path":{"type":"string"}}),vec!["path"]),

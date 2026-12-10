@@ -102,6 +102,24 @@ async fn provider_http_dialects_stream_utf8_and_usage() {
     child.kill().await.unwrap();
 }
 #[tokio::test]
+async fn long_deepseek_stream_keeps_content_after_four_megabytes_of_events() {
+    let (mut child, url) = server("provider-server.mjs", &[]).await;
+    let mut cfg = config("deepseek", &url);
+    cfg.endpoint = format!("{url}/long/v1");
+    let p = HttpProvider::new(cfg, "fixture-key".into()).unwrap();
+    let result = p
+        .complete(
+            &[Message::new("s", "user", "test".into())],
+            &[],
+            Arc::new(|_| {}),
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(result.content, "x".repeat(600));
+    child.kill().await.unwrap();
+}
+#[tokio::test]
 async fn incomplete_provider_stream_is_not_treated_as_success() {
     let (mut child, url) = server("provider-server.mjs", &[]).await;
     let mut cfg = config("openai", &url);

@@ -45,6 +45,7 @@ import {
 } from "./lib/api";
 import type {
   AgentEvent,
+  ChatControls,
   Approval,
   Bootstrap,
   ExternalChat,
@@ -123,6 +124,8 @@ export default function App() {
     [activityWidth, setActivityWidth] = useState(
       () => Number(localStorage.getItem("desynced.activityWidth")) || 290,
     );
+  const [controls, setControls] = useState<Record<string, ChatControls>>({});
+  const [historyRevision, setHistoryRevision] = useState(0);
   const currentRef = useRef(sessionId);
   currentRef.current = sessionId;
   const draftRef = useRef(draft);
@@ -205,6 +208,22 @@ export default function App() {
       if (disposed) return;
       if (e.kind === "dispatchChanged") {
         void refresh().catch((x) => notify(String(x), true));
+        return;
+      }
+      if (e.kind === "historyChanged") {
+        void refresh().catch((e) => notify(String(e), true));
+        setHistoryRevision((n) => n + 1);
+        return;
+      }
+      if (e.kind === "chatControls") {
+        setControls((old) => ({
+          ...old,
+          [e.sessionId]: e.data as unknown as ChatControls,
+        }));
+        return;
+      }
+      if (e.kind === "deltaReset") {
+        setStreams((old) => ({ ...old, [e.sessionId]: "" }));
         return;
       }
       if (e.kind === "delta") {
@@ -294,6 +313,8 @@ export default function App() {
         if (controller.signal.aborted || currentRef.current !== sessionId)
           return;
         if (detail) {
+          if (detail.controls)
+            setControls((old) => ({ ...old, [sessionId]: detail.controls! }));
           next.changes = detail.changes.map((c) => ({
             ...c,
             sessionId,
@@ -344,13 +365,18 @@ export default function App() {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [sessionId, notify]);
+  }, [sessionId, notify, historyRevision]);
   useEffect(() => {
     setMessages([]);
     if (!sessionId || !native) {
       return;
     }
     let active = true;
+    api<ChatControls>("chat.controls", { id: sessionId })
+      .then((c) => {
+        if (active) setControls((old) => ({ ...old, [sessionId]: c }));
+      })
+      .catch((e) => notify(String(e), true));
     Promise.all([
       api<Message[]>("session.messages", { id: sessionId }),
       api<AgentEvent[]>("session.events", { id: sessionId }),
@@ -365,7 +391,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [sessionId, notify]);
+  }, [sessionId, notify, historyRevision]);
   useEffect(() => {
     localStorage.setItem("desynced.sidebarCollapsed", String(sidebarCollapsed));
     localStorage.setItem("desynced.activityOpen", String(activityOpen));
@@ -404,6 +430,24 @@ export default function App() {
     setPage("chat");
     setOpenMenu("");
   };
+  useEffect(() => {
+    if (!native) return;
+    void api("mini.select", { id: sessionId }).catch((e) =>
+      notify(String(e), true),
+    );
+  }, [sessionId, notify]);
+  useEffect(() => {
+    if (!native) return;
+    const sub = listen<string>("mini-open-chat", ({ payload }) => {
+      if (payload) {
+        setSessionId(payload);
+        setPage("chat");
+      }
+    });
+    return () => {
+      void sub.then((stop) => stop()).catch(() => {});
+    };
+  }, []);
   const canOpenExternal = () => {
     if (draftRef.current.trim() || attachmentCountRef.current > 0) {
       notify(
@@ -445,13 +489,17 @@ export default function App() {
       notify(String(e), true);
     }
   };
-  const send = async (prompt: string): Promise<boolean> => {
+  const send = async (prompt: string, goal?: string): Promise<boolean> => {
     try {
       if (!project) {
         notify("Open a project folder before starting an agent.", true);
         return false;
       }
       let current = session;
+      if (goal && goal !== "set" && !current) {
+        notify("This chat has no goal yet.");
+        return false;
+      }
       if (!current) {
         const provider = data.providers.find((p) => p.config.id === providerId);
         if (!provider?.hasKey) {
@@ -475,11 +523,28 @@ export default function App() {
         currentRef.current = current.id;
         setSessionId(current.id);
       }
-      await api("agent.start", { id: current.id, prompt });
+      if (goal) {
+        const state = await api<ChatControls>("chat.goal", {
+          id: current.id,
+          action: goal,
+          text: prompt,
+        });
+        setControls((old) => ({ ...old, [current!.id]: state }));
+        await refresh();
+        return true;
+      }
+      const accepted = await api<{ controls?: ChatControls; status?: string }>(
+        "agent.start",
+        { id: current.id, prompt },
+      );
+      if (accepted?.controls)
+        setControls((old) => ({ ...old, [current!.id]: accepted.controls! }));
       setData((d) => ({
         ...d,
         sessions: d.sessions.map((s) =>
-          s.id === current!.id ? { ...s, status: "running" } : s,
+          s.id === current!.id && !isRunning(s.status)
+            ? { ...s, status: "running" }
+            : s,
         ),
       }));
       return true;
@@ -581,8 +646,14 @@ export default function App() {
     }
   };
   const showNoticeInChat =
-    page === "chat" && !booting && !mobileNav && !approval &&
-    !externalPreview && !renaming && !deleting && search === null;
+    page === "chat" &&
+    !booting &&
+    !mobileNav &&
+    !approval &&
+    !externalPreview &&
+    !renaming &&
+    !deleting &&
+    search === null;
   const notification = toast && (
     <div
       className={`${showNoticeInChat ? "chat-notification" : "toast"}${toast.error ? " error" : ""}`}
@@ -949,6 +1020,23 @@ export default function App() {
                     settings={() => setPage("settings")}
                     changes={() => setPage("changes")}
                     notify={notify}
+                    controls={controls[sessionId]}
+                    manageMcp={() => setPage("mcp")}
+                    newChat={newSession}
+                    historyChanged={async (branch) => {
+                      await refresh();
+                      if (branch) selectSession(branch);
+                      setHistoryRevision((n) => n + 1);
+                    }}
+                    queueAction={async (item, action) => {
+                      const sid = sessionId;
+                      const next = await api<ChatControls>("chat.queue", {
+                        id: sid,
+                        item,
+                        action,
+                      });
+                      setControls((old) => ({ ...old, [sid]: next }));
+                    }}
                     notification={showNoticeInChat ? notification : null}
                     onAttachmentsChange={attachmentsChanged}
                   />

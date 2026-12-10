@@ -1,0 +1,161 @@
+use super::*;
+use crate::providers::Completion;
+use tokio::sync::{mpsc, oneshot};
+type Request = (Vec<Message>, Vec<ToolSchema>, oneshot::Sender<Completion>);
+struct Fixture(mpsc::UnboundedSender<Request>);
+#[async_trait::async_trait]
+impl ModelProvider for Fixture {
+    async fn complete(
+        &self,
+        m: &[Message],
+        t: &[ToolSchema],
+        _: Delta,
+        _: CancellationToken,
+    ) -> Result<Completion> {
+        let (tx, rx) = oneshot::channel();
+        self.0
+            .send((m.to_vec(), t.to_vec(), tx))
+            .map_err(|_| "Fixture closed")?;
+        rx.await.map_err(|_| "Request interrupted".into())
+    }
+}
+fn setup() -> (
+    tempfile::TempDir,
+    Arc<Engine>,
+    mpsc::UnboundedReceiver<Request>,
+) {
+    let d = tempfile::tempdir().unwrap();
+    let store = Arc::new(Store::open(&d.path().join("db")).unwrap());
+    let (tx, rx) = mpsc::unbounded_channel();
+    let mut e = Engine::new(store.clone());
+    e.test_provider = Some(Arc::new(Fixture(tx)));
+    let project = Project {
+        id: "p".into(),
+        name: "Fixture".into(),
+        path: d.path().to_str().unwrap().into(),
+        created_at: 1,
+    };
+    let provider = ProviderConfig {
+        id: "test".into(),
+        name: "Local".into(),
+        kind: "deepseek".into(),
+        model: "fixture-model".into(),
+        endpoint: "http://localhost".into(),
+        capabilities: Capabilities::default(),
+        input_price: None,
+        output_price: None,
+    };
+    let session = Session {
+        id: "s".into(),
+        project_id: "p".into(),
+        provider_id: "test".into(),
+        model: provider.model.clone(),
+        title: "Chat".into(),
+        created_at: 1,
+        status: "idle".into(),
+        execution_target: None,
+        enabled_skills: vec![],
+    };
+    store.put("project", "p", &project).unwrap();
+    store.put("provider", "test", &provider).unwrap();
+    store.put("session", "s", &session).unwrap();
+    store.put("setting", "permissionMode", &"bypass").unwrap();
+    (d, Arc::new(e), rx)
+}
+async fn request(rx: &mut mpsc::UnboundedReceiver<Request>) -> Request {
+    tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
+        .await
+        .unwrap()
+        .unwrap()
+}
+fn answer(text: &str) -> Completion {
+    Completion {
+        content: text.into(),
+        ..Default::default()
+    }
+}
+async fn idle(e: &Engine) {
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while e.is_active("s") {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+}
+#[tokio::test]
+async fn steer_interrupts_inflight_completion_then_queue_drains_in_order() {
+    let (_d, e, mut rx) = setup();
+    let sink: EventSink = Arc::new(|_| {});
+    e.start("s".into(), "first".into(), sink.clone()).unwrap();
+    let (_, _, old) = request(&mut rx).await;
+    for text in ["next", "steer now", "last"] {
+        e.start("s".into(), text.into(), sink.clone()).unwrap();
+    }
+    let q = e.chat_controls("s").unwrap();
+    e.queue_action("s", q["queue"][1]["id"].as_str().unwrap(), "steer", sink)
+        .unwrap();
+    let (m, _, reply) = request(&mut rx).await;
+    assert!(old.is_closed());
+    assert_eq!(m.last().unwrap().content, "steer now");
+    reply.send(answer("steered")).unwrap();
+    for text in ["next", "last"] {
+        let (m, _, r) = request(&mut rx).await;
+        assert_eq!(m.last().unwrap().content, text);
+        r.send(answer("done")).unwrap();
+    }
+    idle(&e).await;
+    assert_eq!(e.chat_controls("s").unwrap()["queue"], json!([]));
+    let messages = e.store.messages("s").unwrap();
+    assert_eq!(messages.iter().filter(|m| m.role == "assistant").count(), 3);
+    assert_eq!(
+        messages.last().unwrap().author.as_ref().unwrap().model,
+        "fixture-model"
+    );
+}
+#[tokio::test]
+async fn goal_continues_and_parallel_reviewers_get_only_their_assignment() {
+    let (_d, e, mut rx) = setup();
+    let sink: EventSink = Arc::new(|_| {});
+    e.goal_action("s", "set", "Review two documents", sink)
+        .unwrap();
+    let (_, _, r) = request(&mut rx).await;
+    r.send(answer("An intermediate update")).unwrap();
+    let (m, _, r) = request(&mut rx).await;
+    assert!(m[0].content.contains("Review two documents"));
+    let call = ToolCall {
+        id: "review".into(),
+        name: "consult_subagents".into(),
+        arguments: json!({"tasks":[{"task":"A","context":"first document"},{"task":"B","context":"second document"}]}),
+        provider_data: None,
+    };
+    r.send(Completion {
+        calls: vec![call],
+        ..Default::default()
+    })
+    .unwrap();
+    let (a, t, ra) = request(&mut rx).await;
+    let (b, u, rb) = request(&mut rx).await;
+    assert!(t.is_empty() && u.is_empty());
+    assert_eq!(a.len(), 2);
+    assert_eq!(b.len(), 2);
+    assert_ne!(a[1].content, b[1].content);
+    ra.send(answer("A finding")).unwrap();
+    rb.send(answer("B finding")).unwrap();
+    let (m, _, r) = request(&mut rx).await;
+    assert!(m.last().unwrap().content.contains("B finding"));
+    r.send(Completion {
+        calls: vec![ToolCall {
+            id: "goal".into(),
+            name: "report_goal".into(),
+            arguments: json!({"status":"completed","evidence":"Both documents reviewed"}),
+            provider_data: None,
+        }],
+        ..Default::default()
+    })
+    .unwrap();
+    let (_, _, r) = request(&mut rx).await;
+    r.send(answer("Finished")).unwrap();
+    idle(&e).await;
+    assert_eq!(e.chat_controls("s").unwrap()["goal"]["status"], "completed");
+}

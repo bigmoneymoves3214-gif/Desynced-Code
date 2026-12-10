@@ -1517,6 +1517,17 @@ fn import_roots(
     cached.chat.warnings = parsed.warnings.clone();
     for visible in parsed.messages {
         let mut message = Message::new(&session.id, &visible.role, visible.content);
+        if message.role == "assistant" {
+            let (provider, name) = if cached.chat.source == "claude" {
+                ("anthropic", "Claude Code")
+            } else {
+                ("openai", "Codex")
+            };
+            message.author = Some(crate::types::ResponseAuthor {
+                provider: provider.into(),
+                model: name.into(),
+            });
+        }
         message.created_at = if visible.created_at == 0 {
             now()
         } else {

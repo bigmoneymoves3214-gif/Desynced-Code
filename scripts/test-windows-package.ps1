@@ -8,6 +8,7 @@ $installRoot = Join-Path $testRoot 'Installed'
 $app = $null
 $oldAppData = $env:APPDATA
 $oldLocalAppData = $env:LOCALAPPDATA
+$oldWebViewArgs = $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
 try {
     New-Item -ItemType Directory -Force $testRoot | Out-Null
     # NSIS requires /D to be the final argument, without wrapping the path in quotes.
@@ -25,6 +26,11 @@ try {
     $env:APPDATA = Join-Path $testRoot 'AppData/Roaming'
     $env:LOCALAPPDATA = Join-Path $testRoot 'AppData/Local'
     New-Item -ItemType Directory -Force $env:APPDATA, $env:LOCALAPPDATA | Out-Null
+    $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+    $listener.Start()
+    $port = $listener.LocalEndpoint.Port
+    $listener.Stop()
+    $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-address=127.0.0.1 --remote-debugging-port=$port"
     $app = Start-Process -FilePath $exe -PassThru
     $deadline = [DateTime]::UtcNow.AddSeconds(30)
     do {
@@ -33,6 +39,8 @@ try {
         if ($app.HasExited) { throw ('Installed app exited during startup: ' + $app.ExitCode) }
     } while ($app.MainWindowHandle -eq [IntPtr]::Zero -and [DateTime]::UtcNow -lt $deadline)
     if ($app.MainWindowHandle -eq [IntPtr]::Zero) { throw 'Installed app did not open a native window.' }
+    & $runtime (Join-Path $PSScriptRoot 'test-mini-workspace.mjs') $port $app.Id
+    if ($LASTEXITCODE -ne 0) { throw 'Native Mini window smoke test failed.' }
     $env:DESYNCED_UI_TEST_NODE = $runtime
     cargo test --manifest-path (Join-Path $projectRoot 'src-tauri/Cargo.toml') --release --lib built_dispatch_workspace -- --ignored
     if ($LASTEXITCODE -ne 0) { throw 'Windows Dispatch browser test failed.' }
@@ -42,6 +50,7 @@ try {
         & taskkill.exe /PID $app.Id /T /F 2>$null | Out-Null
     }
     Remove-Item Env:\DESYNCED_UI_TEST_NODE -ErrorAction SilentlyContinue
+    $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $oldWebViewArgs
     $env:APPDATA = $oldAppData
     $env:LOCALAPPDATA = $oldLocalAppData
     $uninstaller = Join-Path $installRoot 'uninstall.exe'

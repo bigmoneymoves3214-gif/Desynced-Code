@@ -632,3 +632,181 @@ a:focus-visible {
 .context-meter:focus-within .context-tip {
   opacity: 1;
 }
+
+.markdown .chat-link {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #f38c83;
+  font: inherit;
+  font-weight: 620;
+  text-decoration: underline;
+  text-decoration-color: #f38c8366;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.markdown .chat-link:hover {
+  text-decoration-color: currentColor;
+}
+.chat-link code {
+  color: inherit;
+}
+.link-preview,
+.restore-files {
+  overflow: auto;
+  max-height: 45vh;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.message-body .history-buttons {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: auto;
+  opacity: 0;
+}
+.history-buttons .icon-button {
+  width: 26px;
+  height: 24px;
+}
+.message:hover .history-buttons,
+.message:focus-within .history-buttons {
+  opacity: 1;
+}
+@media (hover: none) {
+  .message-body .history-buttons {
+    opacity: 1;
+  }
+}
+.suggestions button[aria-selected="true"] {
+  background: var(--raised);
+}
+.restore-option,
+.history-actions {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.restore-option {
+  margin: 16px 0;
+}
+.command-panel,
+.queued-prompts {
+  max-height: min(240px, 27dvh);
+  overflow: auto;
+  margin: 0 3px 7px;
+}
+.command-panel {
+  padding: 8px 10px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 12px;
+}
+.command-panel header,
+.queued-prompts > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.command-panel header {
+  justify-content: space-between;
+}
+.command-panel p {
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}
+.command-panel small {
+  color: var(--muted);
+}
+.command-panel > button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  color: var(--muted);
+  padding: 5px;
+}
+.command-panel button:hover {
+  background: var(--raised);
+}
+.command-panel b {
+  display: inline-block;
+  min-width: 54px;
+  color: #eee;
+}
+.queued-prompts {
+  max-width: 100%;
+  width: fit-content;
+  margin-left: auto;
+  font-size: 12px;
+}
+.queued-prompts > div {
+  justify-content: flex-end;
+  min-width: 0;
+}
+.queued-prompts span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.queued-prompts button {
+  flex: none;
+  font-size: 12px;
+}
+.queued-prompts .icon-button {
+  width: 24px;
+  height: 24px;
+}
+.mini-settings {
+  margin: 20px 0;
+}
+.mini-settings h2 {
+  font-size: 16px;
+}
+.mini-settings .setting-row {
+  gap: 8px;
+}
+.mini-window {
+  display: flex;
+  align-items: center;
+  height: 100dvh;
+  background: #202020;
+  color: #eee;
+  padding: 8px 10px;
+  gap: 8px;
+}
+.mini-chat {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 12px;
+  text-align: left;
+  min-width: 0;
+}
+.mini-chat > span:last-child {
+  min-width: 0;
+}
+.mini-chat strong,
+.mini-chat small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mini-chat strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.mini-chat small {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 4px;
+}
+.brand-mark img {
+  display: block;
+  object-fit: contain;
+}

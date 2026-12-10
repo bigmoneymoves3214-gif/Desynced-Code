@@ -1,3 +1,5 @@
+import { ChatHistory } from "./ChatHistory";
+import { commands, ControlsPanel } from "./ChatCommands";
 import { remote } from "../lib/dispatch";
 import { ContextMeter, contextUsage } from "./ContextMeter";
 import { Choice } from "./Choice";
@@ -30,6 +32,7 @@ import {
 } from "../lib/icons";
 import type {
   AgentEvent,
+  ChatControls,
   Bootstrap,
   Message,
   Project,
@@ -68,6 +71,11 @@ export function Chat({
   changes,
   notify,
   notification,
+  controls,
+  manageMcp,
+  newChat,
+  queueAction,
+  historyChanged,
   onAttachmentsChange,
   openContext,
 }: {
@@ -80,7 +88,7 @@ export function Chat({
   events: AgentEvent[];
   draft: string;
   setDraft: (s: string) => void;
-  send: (prompt: string) => Promise<boolean>;
+  send: (prompt: string, goal?: string) => Promise<boolean>;
   cancel: () => void;
   addProject: () => void;
   chooseProject: (id: string) => void;
@@ -96,8 +104,22 @@ export function Chat({
   changes: () => void;
   notify: (s: string, error?: boolean) => void;
   notification?: ReactNode;
+  controls?: ChatControls;
+  manageMcp?: () => void;
+  newChat?: () => void;
+  queueAction?: (item: string, action: "steer" | "remove") => Promise<void>;
+  historyChanged?: (branch?: Session) => Promise<void>;
   onAttachmentsChange?: (count: number) => void;
 }) {
+  const [panel, setPanel] = useState("");
+  const [queueBusy, setQueueBusy] = useState("");
+  useEffect(() => setPanel(""), [session?.id]);
+  const [suggestionIndex, setSuggestionIndex] = useState(0);
+  const [dismissedDraft, setDismissedDraft] = useState<string | null>(null);
+  const suggestions =
+    draft !== dismissedDraft && /^\/[a-z]*$/.test(draft)
+      ? commands.filter(([name]) => name.startsWith(draft.slice(1)))
+      : [];
   const bottom = useRef<HTMLDivElement>(null),
     input = useRef<HTMLTextAreaElement>(null),
     files = useRef<HTMLInputElement>(null),
@@ -110,6 +132,10 @@ export function Chat({
   const provider = data.providers.find(
     (p) => p.config.id === (session?.providerId || providerId),
   );
+  const currentAuthor = {
+    provider: provider?.config.kind || "",
+    model: session?.model || provider?.config.model || "Assistant",
+  };
   const active = isRunning(session?.status),
     hasMessages = messages.some(
       (m) => m.role === "user" || m.role === "assistant",
@@ -183,18 +209,46 @@ export function Chat({
       setAttaching((count) => Math.max(0, count - 1));
     }
   };
+  function runChatCommand(name: string) {
+    if (name === "new") {
+      newChat?.();
+      setPanel("");
+    } else if (name === "status") {
+      openContext();
+      setPanel("");
+    } else setPanel(name);
+    setDraft("");
+  }
+  function chooseCommand(name: string) {
+    if (name === "goal") {
+      setDraft("/goal ");
+      setPanel("goal");
+    } else runChatCommand(name);
+    input.current?.focus();
+  }
   const submit = async () => {
-    if (
-      !draft.trim() ||
-      attaching ||
-      sending ||
-      active ||
-      permissionBusy ||
-      skillBusy
-    )
+    if (!draft.trim() || attaching || sending || permissionBusy || skillBusy)
       return;
     setSending(true);
     try {
+      const cmd = draft
+        .trim()
+        .match(/^\/(goal|mcp|status|agents|new|help)(?:\s+([\s\S]*))?$/);
+      if (cmd && !attachments.length) {
+        const [, name, arg = ""] = cmd;
+        if (name === "goal" && arg) {
+          const action = ["pause", "resume", "clear"].includes(arg)
+            ? arg
+            : "set";
+          if (await send(arg, action)) {
+            setDraft("");
+            setPanel("goal");
+          }
+        } else {
+          runChatCommand(name);
+        }
+        return;
+      }
       const prompt =
         draft +
         attachments
@@ -286,7 +340,10 @@ export function Chat({
                     ) : m.role === "user" ? (
                       <span>Y</span>
                     ) : (
-                      <Mark small />
+                      <ProviderIcon
+                        kind={m.author?.provider || currentAuthor.provider}
+                        size={17}
+                      />
                     )}
                   </div>
                   <div className="message-body">
@@ -296,7 +353,7 @@ export function Chat({
                           ? "Computer Use"
                           : m.role === "user"
                             ? "You"
-                            : "Desynced"}
+                            : m.author?.model || currentAuthor.model}
                       </strong>
                       <span>
                         {new Date(m.createdAt * 1000).toLocaleTimeString([], {
@@ -309,9 +366,22 @@ export function Chat({
                           {m.usage.outputTokens.toLocaleString()} tokens
                         </span>
                       )}
+                      {session && historyChanged && !m.observation && (
+                        <ChatHistory
+                          id={session.id}
+                          message={m.id}
+                          active={active}
+                          notify={notify}
+                          onChange={historyChanged}
+                        />
+                      )}
                     </header>
                     {m.content && !m.observation && (
-                      <Markdown text={m.content} />
+                      <Markdown
+                        text={m.content}
+                        projectId={project?.id}
+                        sessionId={session?.id}
+                      />
                     )}{" "}
                     {!!m.images?.length && (
                       <div className="computer-screenshots">
@@ -411,7 +481,7 @@ export function Chat({
               ))}
             {remote &&
               data.changes
-                .filter((c) => c.sessionId === session?.id)
+                .filter((c) => c.sessionId === session?.id && !c.hiddenFromChat)
                 .map((c) => (
                   <EditPreview
                     key={c.id}
@@ -424,17 +494,21 @@ export function Chat({
             {streaming && (
               <article className="message assistant streaming">
                 <div className="message-avatar">
-                  <Mark small />
+                  <ProviderIcon kind={currentAuthor.provider} size={17} />
                 </div>
                 <div className="message-body">
                   <header>
-                    <strong>Desynced</strong>
+                    <strong>{currentAuthor.model}</strong>
                     <span className="streaming-label">
                       <span className="status-dot running" />
                       Working
                     </span>
                   </header>
-                  <Markdown text={streaming} />
+                  <Markdown
+                    text={streaming}
+                    projectId={project?.id}
+                    sessionId={session?.id}
+                  />
                 </div>
               </article>
             )}
@@ -461,7 +535,11 @@ export function Chat({
                   className={`conversation-notice ${e.kind === "error" ? "error" : ""}`}
                   key={i}
                 >
-                  {e.kind === "error" ? <CircleAlert size={16} /> : <ShieldCheck size={16} />}
+                  {e.kind === "error" ? (
+                    <CircleAlert size={16} />
+                  ) : (
+                    <ShieldCheck size={16} />
+                  )}
                   <span>{String(e.data.message)}</span>
                 </div>
               ))}
@@ -502,7 +580,9 @@ export function Chat({
                   Output
                 </button>
               )}
-              {data.changes.some((c) => c.sessionId === session?.id) && (
+              {data.changes.some(
+                (c) => c.sessionId === session?.id && !c.hiddenFromChat,
+              ) && (
                 <button onClick={changes}>
                   <GitCompareArrows size={14} />
                   Review changes
@@ -525,6 +605,81 @@ export function Chat({
               </button>
             </header>
             <TerminalOutput output={output} />
+          </div>
+        )}
+        {panel && (
+          <ControlsPanel
+            panel={panel}
+            data={data}
+            controls={controls}
+            events={events}
+            close={() => setPanel("")}
+            manage={() => manageMcp?.()}
+            select={(v) => {
+              setDraft(v);
+              setPanel("");
+              input.current?.focus();
+            }}
+          />
+        )}
+        {!!controls?.queue.length && (
+          <div className="queued-prompts" aria-label="Queued messages">
+            {controls.queue.map((q) => (
+              <div key={q.id}>
+                <span title={q.text}>{q.text}</span>
+                <button
+                  disabled={!!queueBusy || q.steering}
+                  onClick={async () => {
+                    setQueueBusy(q.id);
+                    try {
+                      await queueAction?.(q.id, "steer");
+                    } catch (e) {
+                      notify(String(e), true);
+                    } finally {
+                      setQueueBusy("");
+                    }
+                  }}
+                >
+                  {q.steering ? "Steering…" : "Steer"}
+                </button>
+                <button
+                  className="icon-button"
+                  disabled={!!queueBusy}
+                  aria-label="Remove queued message"
+                  onClick={async () => {
+                    setQueueBusy(q.id);
+                    try {
+                      await queueAction?.(q.id, "remove");
+                    } catch (e) {
+                      notify(String(e), true);
+                    } finally {
+                      setQueueBusy("");
+                    }
+                  }}
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+        {!!suggestions.length && (
+          <div
+            className="command-panel suggestions"
+            role="listbox"
+            id="chat-command-list"
+            aria-label="Chat commands"
+          >
+            {suggestions.map(([name, desc], index) => (
+              <button
+                key={name}
+                role="option"
+                aria-selected={index === suggestionIndex}
+                onClick={() => chooseCommand(name)}
+              >
+                <b>/{name}</b> {desc}
+              </button>
+            ))}
           </div>
         )}
         {notification}
@@ -557,9 +712,45 @@ export function Chat({
                   : "Ask Desynced to build, explore, or fix something…"
               }
               value={draft}
-              onChange={(e) => setDraft(e.target.value)}
+              aria-controls={
+                suggestions.length ? "chat-command-list" : undefined
+              }
+              onChange={(e) => {
+                setSuggestionIndex(0);
+                setDismissedDraft(null);
+                setDraft(e.target.value);
+              }}
               rows={2}
               onKeyDown={(e) => {
+                if (suggestions.length && !e.nativeEvent.isComposing) {
+                  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                    e.preventDefault();
+                    setSuggestionIndex(
+                      (i) =>
+                        (i +
+                          (e.key === "ArrowDown" ? 1 : -1) +
+                          suggestions.length) %
+                        suggestions.length,
+                    );
+                    return;
+                  }
+                  if (e.key === "Escape") {
+                    setDismissedDraft(draft);
+                    return;
+                  }
+                  if (
+                    (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) &&
+                    !attachments.length
+                  ) {
+                    e.preventDefault();
+                    const choice =
+                      suggestions[suggestionIndex] || suggestions[0];
+                    if (draft === "/goal" && e.key === "Enter")
+                      runChatCommand("goal");
+                    else chooseCommand(choice[0]);
+                    return;
+                  }
+                }
                 if (
                   e.key === "Enter" &&
                   !e.shiftKey &&
@@ -690,7 +881,7 @@ export function Chat({
                 <ChevronDown size={11} />
               </div>
               <ContextMeter {...context} limit={limit} open={openContext} />
-              {active ? (
+              {active && !draft.trim() ? (
                 <button
                   className="send-button stop"
                   onClick={cancel}
@@ -710,7 +901,7 @@ export function Chat({
                     skillBusy ||
                     (remote && (!project || !provider))
                   }
-                  aria-label="Send request"
+                  aria-label={active ? "Queue message" : "Send request"}
                 >
                   {sending ? (
                     <LoaderCircle size={18} className="spin" />

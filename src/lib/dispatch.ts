@@ -32,6 +32,7 @@ export async function phoneRequest<T>(
   return value;
 }
 type WireState = {
+  mcp?: { id: string; name: string; connected: boolean }[];
   projects: Pick<Project, "name" | "id">[];
   sessions: Session[];
   permissionMode: string;
@@ -51,6 +52,19 @@ export async function phoneState(
   return {
     ...base,
     hostPlatform: "dispatch",
+    servers: (state.mcp || []).map((s) => ({
+      ...s,
+      transport: "",
+      command: "",
+      args: [],
+      url: "",
+      envRefs: {},
+      useAuth: false,
+      enabled: s.connected,
+    })),
+    connectedServers: (state.mcp || [])
+      .filter((s) => s.connected)
+      .map((s) => s.id),
     permissionMode: state.permissionMode,
     sessions: state.sessions,
     projects: state.projects.map((p) => ({ ...p, path: "", createdAt: 0 })),
@@ -80,7 +94,11 @@ export async function phoneState(
 }
 export type PhoneChat = {
   session: Session;
-  messages: Pick<Message, "role" | "id" | "createdAt" | "content" | "usage">[];
+  controls?: import("./types").ChatControls;
+  messages: Pick<
+    Message,
+    "role" | "id" | "createdAt" | "content" | "usage" | "author"
+  >[];
   preview: string;
   activity: AgentEvent[];
   approvals: Approval[];
@@ -99,6 +117,10 @@ export function phoneAction<T>(
         providerId: payload.providerId,
         title: payload.title,
       });
+    case "chat.history":
+    case "chat.queue":
+    case "chat.goal":
+      return phoneRequest(`chats/${id}/${action.split(".")[1]}`, payload);
     case "agent.start":
       return phoneRequest(`chats/${id}/prompt`, { prompt: payload.prompt });
     case "agent.cancel":

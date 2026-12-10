@@ -76,7 +76,15 @@ pub struct Message {
     pub images: Vec<ImageAttachment>,
     #[serde(default)]
     pub observation: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<ResponseAuthor>,
 }
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResponseAuthor {
+    pub provider: String,
+    pub model: String,
+}
+
 impl Message {
     pub fn new(session: &str, role: &str, content: String) -> Self {
         Self {
@@ -90,6 +98,7 @@ impl Message {
             usage: Usage::default(),
             images: Vec::new(),
             observation: false,
+            author: None,
         }
     }
 }
@@ -142,6 +151,8 @@ pub struct ToolSchema {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Change {
+    #[serde(default)]
+    pub hidden_from_chat: bool,
     pub id: String,
     pub session_id: String,
     pub path: String,

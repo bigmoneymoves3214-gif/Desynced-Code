@@ -1,5 +1,6 @@
 pub mod binary;
 pub mod builtin_mcp;
+pub mod chat_links;
 pub mod computer;
 pub mod credentials;
 #[cfg(feature = "desktop")]
@@ -7,11 +8,14 @@ mod desktop;
 pub mod dispatch;
 pub mod engine;
 pub mod external_chats;
+pub mod history;
 #[cfg(test)]
 mod integration_tests;
 pub mod lab;
 pub mod mcp;
 pub mod mcp_discovery;
+#[cfg(feature = "desktop")]
+mod mini;
 pub mod permissions;
 pub mod providers;
 pub mod research;

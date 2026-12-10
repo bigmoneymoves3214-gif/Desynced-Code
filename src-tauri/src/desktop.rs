@@ -15,6 +15,15 @@ fn decode<T: serde::de::DeserializeOwned>(value: Value) -> Result<T> {
     serde_json::from_value(value).map_err(|e| e.to_string())
 }
 fn idle(engine: &Engine, id: &str) -> Result<()> {
+    let session: Session = engine.store.get("session", id)?;
+    if engine
+        .store
+        .optional::<Value>("historyRestore", &session.project_id)?
+        .is_some()
+    {
+        return Err("Finish the pending workspace restore first".into());
+    }
+
     if engine.is_active(id) {
         Err("Stop the agent before changing this session".into())
     } else {
@@ -22,9 +31,25 @@ fn idle(engine: &Engine, id: &str) -> Result<()> {
     }
 }
 #[tauri::command]
-async fn dispatch(action: String, payload: Value, state: State<'_, AppState>) -> Result<Value> {
+async fn dispatch(
+    action: String,
+    payload: Value,
+    state: State<'_, AppState>,
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<Value> {
     let engine = &state.engine;
     let store = &engine.store;
+    if window.label() == "mini"
+        && !matches!(action.as_str(), "mini.snapshot" | "mini.open" | "mini.hide")
+    {
+        return Err("Unavailable in Mini".into());
+    }
+    if action.starts_with("mini.") {
+        return app
+            .state::<crate::mini::Mini>()
+            .action(&app, &action, &payload);
+    }
     match action.as_str(){
  "bootstrap"=>{let providers=store.list::<ProviderConfig>("provider")?.into_iter().map(|p|{let has_key=credentials::exists(&p.id);json!({"config":p,"hasKey":has_key})}).collect::<Vec<_>>();Ok(json!({"externalChats":crate::external_chats::list(store)?,"externalChatErrors":store.get::<Vec<String>>("setting","externalChatErrors").unwrap_or_default(),"projects":store.list::<Project>("project")?,"sessions":store.list::<Session>("session")?,"providers":providers,"changes":store.list::<Change>("change")?,"servers":store.list::<ServerConfig>("mcp")?,"connectedServers":engine.mcp.statuses().await,"mcpSources":store.list::<Value>("mcpSource")?,"mcpErrors":store.list::<Value>("mcpError")?,"permissionMode":store.get::<String>("setting","permissionMode").unwrap_or("ask".into()),"hostPlatform":std::env::consts::OS,"windowsVmEnabled":crate::vm::enabled(store),"vmTargets":store.list::<crate::vm::VmTarget>("vm")?}))},
  "project.add"=>{let path=PathBuf::from(string(&payload,"path")?).canonicalize().map_err(|_|"Directory does not exist")?;if !path.is_dir(){return Err("Choose a directory".into())}let normalized=path.to_string_lossy().into_owned();if let Some(p)=store.list::<Project>("project")?.into_iter().find(|p|p.path==normalized){return Ok(json!(p))}let project=Project{id:id(),name:path.file_name().unwrap_or_default().to_string_lossy().into_owned(),path:normalized,created_at:now()};store.put("project",&project.id,&project)?;Ok(json!(project))},
@@ -36,7 +61,16 @@ if let Some(pid)=payload["providerId"].as_str(){let p:ProviderConfig=store.get("
  "session.delete"=>{let id=string(&payload,"id")?;idle(engine,id)?;if store.list::<Change>("change")?.iter().any(|c|c.session_id==id&&c.status=="pending"){return Err("Review pending file changes before deleting this session".into())}for m in store.messages(id)?{store.delete("message",&m.id)?;}store.delete("session",id)?;Ok(json!(true))},
  "session.messages"=>Ok(json!(store.messages(string(&payload,"id")?)?)),
  "session.events"=>Ok(json!(store.events(string(&payload,"id")?)?)),
- "agent.start"=>{let id=string(&payload,"id")?.to_string();let prompt=string(&payload,"prompt")?.to_string();engine.start(id,prompt,state.phone.sink())?;Ok(json!(true))},
+ "link.open"=>{use tauri_plugin_opener::OpenerExt;let href=string(&payload,"href")?;
+    if let Ok(url)=reqwest::Url::parse(href){if matches!(url.scheme(),"https"|"http")&&url.host_str().is_some(){app.opener().open_url(url.to_string(),None::<&str>).map_err(|e|e.to_string())?;return Ok(Value::Null)}}
+    let path=crate::chat_links::resolve(store,string(&payload,"projectId")?,href)?;
+    if path.is_dir(){app.opener().open_path(path.to_string_lossy(),None::<&str>).map_err(|e|e.to_string())?;}else{app.opener().reveal_item_in_dir(path).map_err(|e|e.to_string())?;}
+    Ok(Value::Null)},
+ "chat.history"=>{let result=crate::history::action(engine,string(&payload,"id")?,string(&payload,"message")?,string(&payload,"mode")?,payload["token"].as_str().unwrap_or(""),payload["files"].as_bool().unwrap_or(false))?;Ok(result)},
+ "chat.controls"=>engine.chat_controls(string(&payload,"id")?),
+ "chat.queue"=>engine.queue_action(string(&payload,"id")?,string(&payload,"item")?,string(&payload,"action")?,state.phone.sink()),
+ "chat.goal"=>engine.goal_action(string(&payload,"id")?,string(&payload,"action")?,payload["text"].as_str().unwrap_or(""),state.phone.sink()),
+ "agent.start"=>{let id=string(&payload,"id")?.to_string();let prompt=string(&payload,"prompt")?.to_string();engine.start(id.clone(),prompt,state.phone.sink())?;Ok(json!({"controls":engine.chat_controls(&id)?}))},
  "agent.cancel"=>{engine.cancel(string(&payload,"id")?)?;Ok(json!(true))},
  "approval.resolve"=>{engine.approvals.resolve(string(&payload,"id")?,payload["approved"].as_bool().ok_or("Missing decision")?)?;Ok(json!(true))},
  "provider.save"=>{let config:ProviderConfig=decode(payload["config"].clone())?;if !["openai","deepseek","anthropic","gemini","openrouter","custom"].contains(&config.kind.as_str()){return Err("Unknown provider kind".into())}providers::validate_endpoint(&config.endpoint)?;if config.id.is_empty()||config.model.is_empty()||config.capabilities.context_window<4096||config.capabilities.max_output==0||config.capabilities.max_output>=config.capabilities.context_window{return Err("Check the provider ID, model and token limits".into())}for price in [config.input_price,config.output_price].into_iter().flatten(){if !price.is_finite()||price<0.0{return Err("Pricing must be a non-negative number".into())}}
@@ -56,7 +90,7 @@ if let Some(key)=payload["key"].as_str().filter(|k|!k.is_empty()){credentials::s
  "workflow.save"=>Ok(json!(crate::workflows::save(store,decode(payload["workflow"].clone())?)?)),
  "workflow.delete"=>{crate::workflows::delete(store,string(&payload,"id")?)?;Ok(json!(true))},
  "change.diff"=>{let c:Change=store.get("change",string(&payload,"id")?)?;Ok(json!(tools::diff(&c)))},
- "change.review"=>{let id=string(&payload,"id")?;let c:Change=store.get("change",id)?;idle(engine,&c.session_id)?;let session:Session=store.get("session",&c.session_id)?;let p:Project=store.get("project",&session.project_id)?;Ok(json!(tools::review_change(store,&PathBuf::from(p.path),id,payload["accept"].as_bool().ok_or("Missing decision")?)?))},
+ "change.review"=>{let _guard=engine.scheduler.lock().map_err(|e|e.to_string())?;let id=string(&payload,"id")?;let c:Change=store.get("change",id)?;idle(engine,&c.session_id)?;let session:Session=store.get("session",&c.session_id)?;let p:Project=store.get("project",&session.project_id)?;Ok(json!(tools::review_change(store,&PathBuf::from(p.path),id,payload["accept"].as_bool().ok_or("Missing decision")?)?))},
  "git.run"=>{let p:Project=store.get("project",string(&payload,"projectId")?)?;let root=PathBuf::from(p.path);let op=string(&payload,"operation")?;let output=match op{"status"=>tools::git(&root,&["status","--short","--branch"]).await?,"history"=>tools::git(&root,&["log","-20","--format=%h %s"]).await?,"diff"=>tools::git(&root,&["diff","HEAD","--"]).await?,"stage"|"unstage"=>{let path=string(&payload,"path")?;tools::scoped_path(&root,path)?;if op=="stage"{tools::git(&root,&["add","--",path]).await?}else{tools::git(&root,&["restore","--staged","--",path]).await?}},"commit"=>{let msg=string(&payload,"message")?;if msg.trim().is_empty(){return Err("Commit message is empty".into())}tools::git(&root,&["commit","-m",msg]).await?},_=>return Err("Unsupported Git operation".into())};Ok(json!(output))},
  "git.worktree"=>{let p:Project=store.get("project",string(&payload,"projectId")?)?;let root=PathBuf::from(&p.path);let branch=format!("desynced/{}",&id()[..8]);let destination=root.parent().ok_or("Missing parent")?.join(format!("{}-{}",p.name,branch.replace('/',"-")));let path=destination.to_string_lossy().to_string();tools::git(&root,&["worktree","add","-b",&branch,&path,"HEAD"]).await?;let project=Project{id:id(),name:format!("{} · {}",p.name,branch),path,created_at:now()};store.put("project",&project.id,&project)?;Ok(json!(project))},
  "mcp.save"=>{let mut c:ServerConfig=decode(payload["config"].clone())?;if c.id.is_empty()||!c.id.chars().all(|ch|ch.is_ascii_alphanumeric()||ch=='-'){return Err("Invalid MCP server identifier".into())}
@@ -116,6 +150,9 @@ fn builtin_skills() -> Vec<(&'static str, &'static str, &'static str)> {
 }
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_opener::init())
+        .on_window_event(crate::mini::Mini::window_event)
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
@@ -158,13 +195,17 @@ pub fn run() {
             }
             crate::builtin_mcp::install(&app.path().resource_dir()?, &dir, &store)
                 .map_err(std::io::Error::other)?;
+            app.manage(crate::mini::Mini::new(store.clone()));
             let engine = Arc::new(Engine::new(store));
             let event_handle = app.handle().clone();
             let assets = app.asset_resolver();
             let phone = crate::dispatch::Dispatch::new(
                 engine.clone(),
                 Arc::new(move |event| {
-                    let _ = event_handle.emit("agent-event", &event);
+                    event_handle
+                        .state::<crate::mini::Mini>()
+                        .activity(&event_handle, &event);
+                    let _ = event_handle.emit_to("main", "agent-event", &event);
                 }),
                 Arc::new(move |path| {
                     assets
@@ -206,6 +247,12 @@ pub fn run() {
                 }
             });
             app.manage(AppState { engine, phone });
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                if let Err(e) = handle.state::<crate::mini::Mini>().restore(&handle) {
+                    eprintln!("Mini: {e}");
+                }
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![dispatch])

@@ -4,7 +4,7 @@ use serde::{de::DeserializeOwned, Serialize};
 use std::{path::Path, sync::Mutex};
 
 pub struct Store {
-    db: Mutex<Connection>,
+    pub(crate) db: Mutex<Connection>,
 }
 pub fn migrate_legacy(old: &Path, new: &Path) -> Result<()> {
     if new.exists() || !old.is_file() {
@@ -29,6 +29,12 @@ impl Store {
         let store = Self { db: Mutex::new(db) };
         for mut session in store.list::<Session>("session")? {
             if matches!(session.status.as_str(), "running" | "approval") {
+                if let Some(mut goal) = store.optional::<serde_json::Value>("goal", &session.id)? {
+                    if goal["status"] == "active" {
+                        goal["status"] = "paused".into();
+                        store.put("goal", &session.id, &goal)?;
+                    }
+                }
                 session.status = "interrupted".into();
                 store.put("session", &session.id, &session)?;
             }
@@ -77,6 +83,20 @@ impl Store {
         })
         .collect()
     }
+    pub fn optional<T: DeserializeOwned>(&self, kind: &str, id: &str) -> Result<Option<T>> {
+        use rusqlite::OptionalExtension;
+        let db = self.db.lock().map_err(|e| e.to_string())?;
+        let body: Option<String> = db
+            .query_row(
+                "SELECT body FROM records WHERE kind=?1 AND id=?2",
+                params![kind, id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        body.map(|b| serde_json::from_str(&b).map_err(|e| e.to_string()))
+            .transpose()
+    }
     pub fn get<T: DeserializeOwned>(&self, kind: &str, id: &str) -> Result<T> {
         let db = self.db.lock().map_err(|e| e.to_string())?;
         let body: String = db
@@ -109,7 +129,7 @@ impl Store {
     /// Bounded phone transcript; screenshot and tool payloads stay out of the query.
     pub fn dispatch_messages(&self, session: &str) -> Result<Vec<serde_json::Value>> {
         let db = self.db.lock().map_err(|e| e.to_string())?;
-        let mut query = db.prepare("SELECT json_object('id',id,'role',json_extract(body,'$.role'),'content',json_extract(body,'$.content'), 'createdAt',json_extract(body,'$.createdAt'),
+        let mut query = db.prepare("SELECT json_object('id',id,'role',json_extract(body,'$.role'),'content',json_extract(body,'$.content'), 'createdAt',json_extract(body,'$.createdAt'),'author',json_extract(body,'$.author'),
             'usage',json_object(
                 'inputTokens',coalesce(json_extract(body,'$.usage.inputTokens'),0),
                 'outputTokens',coalesce(json_extract(body,'$.usage.outputTokens'),0),
@@ -133,9 +153,9 @@ impl Store {
             .prepare(
                 "SELECT json_extract(body,'$.kind'), json_extract(body,'$.createdAt'),
                 json_extract(body,'$.data.name'), json_extract(body,'$.data.iteration'),
-                json_extract(body,'$.data.path'), json_extract(body,'$.data.status')
+                json_extract(body,'$.data.path'), json_extract(body,'$.data.status'), json_extract(body,'$.data.id'), json_extract(body,'$.data.task')
             FROM audit WHERE session=?1 AND json_extract(body,'$.kind') IN
-                ('iteration','status','toolStart','toolEnd','change','knowledge')
+                ('iteration','status','toolStart','toolEnd','change','knowledge','subagent')
             ORDER BY id DESC LIMIT 35",
             )
             .map_err(|e| e.to_string())?;
@@ -144,6 +164,7 @@ impl Store {
                 let kind: String = row.get(0)?;
                 let data = match kind.as_str() {
                     "toolStart" => serde_json::json!({"name":row.get::<_,Option<String>>(2)?}),
+                    "subagent"=>serde_json::json!({"id":row.get::<_,Option<String>>(6)?,"task":row.get::<_,Option<String>>(7)?,"status":row.get::<_,Option<String>>(5)?}),
                     "iteration" => serde_json::json!({"iteration":row.get::<_,Option<u64>>(3)?}),
                     "change" => serde_json::json!({"path":row.get::<_,Option<String>>(4)?}),
                     "status" => serde_json::json!({"status":row.get::<_,Option<String>>(5)?}),

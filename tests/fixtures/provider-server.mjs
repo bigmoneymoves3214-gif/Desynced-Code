@@ -45,6 +45,18 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   res.writeHead(200, { "Content-Type": "text/event-stream" });
+  if (req.url.includes("/long/")) {
+    const event =
+      "data: " +
+      JSON.stringify({
+        padding: "p".repeat(8192),
+        choices: [{ delta: { content: "x" } }],
+      }) +
+      "\r\n\r\n";
+    for (let i = 0; i < 600; i++) res.write(event);
+    res.end("data: [DONE]\r\n\r\n");
+    return;
+  }
   let frames = gemini
     ? [wire]
     : anthropic

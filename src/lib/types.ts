@@ -36,6 +36,7 @@ export interface ToolCall {
   arguments: Record<string, unknown>;
 }
 export interface Message {
+  author?: { provider: string; model: string } | null;
   id: string;
   sessionId: string;
   role: string;
@@ -72,6 +73,7 @@ export interface Provider {
   hasKey: boolean;
 }
 export interface Change {
+  hiddenFromChat?: boolean;
   id: string;
   sessionId: string;
   path: string;
@@ -161,4 +163,9 @@ export interface Approval {
   tool: string;
   arguments: Record<string, unknown>;
   sessionId: string;
+}
+
+export interface ChatControls {
+  queue: { id: string; text: string; steering: boolean }[];
+  goal: { text: string; status: string; evidence?: string } | null;
 }

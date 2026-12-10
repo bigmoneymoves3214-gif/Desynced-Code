@@ -6,7 +6,7 @@ export default defineConfig({
   clearScreen: false,
   build: {
     rollupOptions: {
-      input: ["index.html", "dispatch.html"],
+      input: ["index.html", "dispatch.html", "mini.html"],
       output: {
         manualChunks(id) {
           if (id.includes("/skills/") && id.includes("?raw"))
