@@ -78,6 +78,9 @@ pub struct Message {
     pub observation: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub author: Option<ResponseAuthor>,
+    /// Hydrated only for the originating provider. Never serialized into UI or audit messages.
+    #[serde(skip)]
+    pub continuation: Option<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ResponseAuthor {
@@ -99,6 +102,7 @@ impl Message {
             images: Vec::new(),
             observation: false,
             author: None,
+            continuation: None,
         }
     }
 }

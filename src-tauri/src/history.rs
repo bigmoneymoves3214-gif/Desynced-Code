@@ -46,6 +46,7 @@ impl Store {
                     "INSERT INTO records VALUES ('message',?1,?2)",
                     params![copy.id, json!(copy).to_string()],
                 )?;
+                tx.execute("INSERT INTO records SELECT 'providerContinuation',?1,body FROM records WHERE kind='providerContinuation' AND id=?2",params![copy.id,original.id])?;
                 if matches!(copy.role.as_str(), "user" | "assistant") {
                     let anchor = AgentEvent {
                         session_id: s.id.clone(),
@@ -75,7 +76,7 @@ impl Store {
             let tx = db.transaction()?;
             for m in tail {
                 tx.execute(
-                    "DELETE FROM records WHERE kind='message' AND id=?1",
+                    "DELETE FROM records WHERE kind IN ('message','providerContinuation') AND id=?1",
                     [&m.id],
                 )?;
             }

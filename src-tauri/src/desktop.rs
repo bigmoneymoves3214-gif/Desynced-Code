@@ -58,7 +58,7 @@ async fn dispatch(
  "session.update"=>{let id=string(&payload,"id")?;idle(engine,id)?;let mut s:Session=store.get("session",id)?;if let Some(title)=payload["title"].as_str(){s.title=title.chars().take(120).collect();}
 if let Some(value)=payload.get("enabledSkills"){let selected:Vec<String>=decode(value.clone())?;crate::skills::validate(&selected)?;s.enabled_skills=selected;}
 if let Some(pid)=payload["providerId"].as_str(){let p:ProviderConfig=store.get("provider",pid)?;s.provider_id=p.id;s.model=payload["model"].as_str().unwrap_or(&p.model).into();}else if let Some(model)=payload["model"].as_str(){s.model=model.into();}store.put("session",id,&s)?;Ok(json!(s))},
- "session.delete"=>{let id=string(&payload,"id")?;idle(engine,id)?;if store.list::<Change>("change")?.iter().any(|c|c.session_id==id&&c.status=="pending"){return Err("Review pending file changes before deleting this session".into())}for m in store.messages(id)?{store.delete("message",&m.id)?;}store.delete("session",id)?;Ok(json!(true))},
+ "session.delete"=>{let id=string(&payload,"id")?;idle(engine,id)?;if store.list::<Change>("change")?.iter().any(|c|c.session_id==id&&c.status=="pending"){return Err("Review pending file changes before deleting this session".into())}for m in store.messages(id)?{store.delete("message",&m.id)?;store.delete("providerContinuation",&m.id)?;}store.delete("session",id)?;Ok(json!(true))},
  "session.messages"=>Ok(json!(store.messages(string(&payload,"id")?)?)),
  "session.events"=>Ok(json!(store.events(string(&payload,"id")?)?)),
  "link.open"=>{use tauri_plugin_opener::OpenerExt;let href=string(&payload,"href")?;

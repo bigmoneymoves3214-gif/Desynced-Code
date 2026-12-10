@@ -102,6 +102,45 @@ async fn provider_http_dialects_stream_utf8_and_usage() {
     child.kill().await.unwrap();
 }
 #[tokio::test]
+async fn deepseek_tool_continuation_round_trips_and_legacy_turns_recover_once() {
+    let (mut child, url) = server("provider-server.mjs", &[]).await;
+    let mut cfg = config("deepseek", &url);
+    cfg.endpoint = format!("{url}/continuation/v1");
+    let p = HttpProvider::new(cfg, "fixture".into()).unwrap();
+    let mut m = vec![Message::new("s", "user", "List files".into())];
+    let tools = crate::tools::schemas();
+    let a = p
+        .complete(&m, &tools, Arc::new(|_| {}), CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(a.continuation.as_deref(), Some("fixture-opaque-state"));
+    assert!(a.content.is_empty());
+    let mut reply = Message::new("s", "assistant", a.content);
+    reply.continuation = a.continuation;
+    reply.tool_calls = a.calls;
+    assert!(!json!(reply).to_string().contains("fixture-opaque-state"));
+    m.push(reply);
+    let mut result = Message::new("s", "tool", "[]".into());
+    result.tool_call_id = Some("c".into());
+    m.push(result);
+    assert_eq!(
+        p.complete(&m, &tools, Arc::new(|_| {}), CancellationToken::new())
+            .await
+            .unwrap()
+            .content,
+        "Completed tool round"
+    );
+    m[1].continuation = None;
+    assert_eq!(
+        p.complete(&m, &tools, Arc::new(|_| {}), CancellationToken::new())
+            .await
+            .unwrap()
+            .content,
+        "Recovered legacy context"
+    );
+    child.kill().await.unwrap();
+}
+#[tokio::test]
 async fn long_deepseek_stream_keeps_content_after_four_megabytes_of_events() {
     let (mut child, url) = server("provider-server.mjs", &[]).await;
     let mut cfg = config("deepseek", &url);

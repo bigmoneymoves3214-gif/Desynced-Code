@@ -159,3 +159,40 @@ async fn goal_continues_and_parallel_reviewers_get_only_their_assignment() {
     idle(&e).await;
     assert_eq!(e.chat_controls("s").unwrap()["goal"]["status"], "completed");
 }
+
+#[tokio::test]
+async fn provider_state_survives_a_branch_without_entering_chat_payloads() {
+    let (_d, e, mut rx) = setup();
+    let sink: EventSink = Arc::new(|_| {});
+    e.start("s".into(), "Question".into(), sink.clone())
+        .unwrap();
+    let (_, _, r) = request(&mut rx).await;
+    r.send(Completion {
+        continuation: Some("fixture-opaque-state".into()),
+        ..answer("Answer")
+    })
+    .unwrap();
+    idle(&e).await;
+    let last = e.store.messages("s").unwrap().pop().unwrap();
+    let fork = crate::history::action(&e, "s", &last.id, "branch", "", false).unwrap();
+    let sid = fork["id"].as_str().unwrap();
+    assert!(!e
+        .store
+        .dispatch_messages(sid)
+        .unwrap()
+        .iter()
+        .any(|v| v.to_string().contains("fixture-opaque-state")));
+    e.start(sid.into(), "Follow up".into(), sink).unwrap();
+    let (m, _, r) = request(&mut rx).await;
+    assert!(m
+        .iter()
+        .any(|m| m.continuation.as_deref() == Some("fixture-opaque-state")));
+    r.send(answer("Done")).unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while e.is_active(sid) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+}

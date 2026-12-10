@@ -211,7 +211,22 @@ impl Engine {
         prompt: &str,
         rt: &ToolRuntime,
     ) -> Result<()> {
-        let persisted = self.store.messages(&rt.session)?;
+        let mut persisted = self.store.messages(&rt.session)?;
+        if config.kind == "deepseek" && config.capabilities.tools {
+            for m in persisted.iter_mut().filter(|m| m.role == "assistant") {
+                if let Some(state) = self
+                    .store
+                    .optional::<Value>("providerContinuation", &m.id)?
+                {
+                    if state["provider"] == config.id
+                        && state["model"] == config.model
+                        && state["endpoint"] == config.endpoint
+                    {
+                        m.continuation = state["value"].as_str().map(str::to_owned);
+                    }
+                }
+            }
+        }
         let mut messages = Vec::new();
         // Results must immediately follow their assistant turn, including after a restart.
         // Interrupted tools are never replayed: their side effects may already have occurred.
@@ -371,7 +386,19 @@ impl Engine {
             });
             response.tool_calls = completion.calls;
             response.usage = completion.usage;
-            self.store.put("message", &response.id, &response)?;
+            if let Some(state) = completion
+                .continuation
+                .filter(|_| config.kind == "deepseek" && config.capabilities.tools)
+            {
+                let metadata = json!({"provider":config.id,"model":config.model,"endpoint":config.endpoint,"value":state});
+                self.store.put_batch(vec![
+                    ("message".into(), response.id.clone(), json!(response)),
+                    ("providerContinuation".into(), response.id.clone(), metadata),
+                ])?;
+                response.continuation = Some(state);
+            } else {
+                self.store.put("message", &response.id, &response)?;
+            }
             emit(&rt.sink, &rt.session, "message", json!(response));
             messages.push(response.clone());
             if response.tool_calls.is_empty() {
@@ -644,7 +671,12 @@ pub fn build_context(
         let size = serde_json::to_vec(&measured)
             .map_err(|e| e.to_string())?
             .len() as u64
-            + image_cost;
+            + image_cost
+            + context
+                .iter()
+                .filter_map(|m| m.continuation.as_ref())
+                .map(|s| s.len() as u64)
+                .sum::<u64>();
         if size <= budget {
             return Ok(context);
         }

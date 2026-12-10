@@ -12,6 +12,49 @@ const server = http.createServer(async (req, res) => {
     gemini = req.url.includes("/models/"),
     anthropic = req.url.endsWith("/messages"),
     truncated = req.url.includes("/truncated/");
+  if (req.url.includes("/continuation/")) {
+    const prior = body.messages.find((m) => m.role === "assistant");
+    if (prior && prior.reasoning_content !== "fixture-opaque-state") {
+      res.writeHead(400, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({ error: { message: "reasoning_content is missing" } }),
+      );
+      return;
+    }
+    const historical = body.messages.some(
+      (m) =>
+        typeof m.content === "string" &&
+        m.content.includes("Historical transcript"),
+    );
+    const deltas =
+      prior || historical
+        ? [
+            {
+              content: historical
+                ? "Recovered legacy context"
+                : "Completed tool round",
+            },
+          ]
+        : [
+            { reasoning_content: "fixture-opaque-" },
+            { reasoning_content: "state" },
+            {
+              tool_calls: [
+                {
+                  index: 0,
+                  id: "c",
+                  type: "function",
+                  function: { name: "list_directory", arguments: "{}" },
+                },
+              ],
+            },
+          ];
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    for (const delta of deltas)
+      res.write("data: " + JSON.stringify({ choices: [{ delta }] }) + "\n\n");
+    res.end("data: [DONE]\n\n");
+    return;
+  }
   const wire = gemini
     ? {
         candidates: [

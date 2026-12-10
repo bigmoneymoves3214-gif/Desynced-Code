@@ -8,6 +8,7 @@ use tokio_util::sync::CancellationToken;
 
 #[derive(Debug, Default)]
 pub struct Completion {
+    pub continuation: Option<String>,
     pub content: String,
     pub calls: Vec<ToolCall>,
     pub usage: Usage,
@@ -36,7 +37,7 @@ impl HttpProvider {
             key,
             client: reqwest::Client::builder()
                 .connect_timeout(std::time::Duration::from_secs(20))
-                .timeout(std::time::Duration::from_secs(300))
+                .read_timeout(std::time::Duration::from_secs(300))
                 .redirect(reqwest::redirect::Policy::none())
                 .build()
                 .map_err(|e| e.to_string())?,
@@ -136,6 +137,11 @@ pub fn wire_messages(kind: &str, messages: &[Message]) -> Value {
                     json!(parts)
                 };
                 let mut value = json!({"role":m.role,"content":content});
+                if kind == "deepseek" && m.role == "assistant" {
+                    if let Some(state) = &m.continuation {
+                        value["reasoning_content"] = json!(state);
+                    }
+                }
                 if !m.tool_calls.is_empty() {
                     value["tool_calls"]=json!(m.tool_calls.iter().map(|call|json!({"id":call.id,"type":"function","function":{"name":call.name,"arguments":call.arguments.to_string()}})).collect::<Vec<_>>());
                 }
@@ -187,7 +193,7 @@ pub fn request_body(c: &ProviderConfig, messages: &[Message], tools: &[ToolSchem
             v
         }
         _ => {
-            let mut v = json!({"model":c.model,"messages":wire_messages("openai",messages),"stream":stream,"max_tokens":c.capabilities.max_output});
+            let mut v = json!({"model":c.model,"messages":wire_messages(if c.kind=="deepseek" && enabled {"deepseek"}else{"openai"},messages),"stream":stream,"max_tokens":c.capabilities.max_output});
             if stream {
                 v["stream_options"] = json!({"include_usage":true})
             }
@@ -197,6 +203,52 @@ pub fn request_body(c: &ProviderConfig, messages: &[Message], tools: &[ToolSchem
             v
         }
     }
+}
+// Older transcripts can predate continuation storage. Keep their conversational context
+// when DeepSeek explicitly rejects the old wire turns, without fabricating provider state.
+fn recover_legacy_prefix(body: &mut Value) -> bool {
+    let Some(messages) = body["messages"].as_array_mut() else {
+        return false;
+    };
+    let Some(mut end) = messages
+        .iter()
+        .rposition(|m| m["role"] == "assistant" && m["reasoning_content"].is_null())
+    else {
+        return false;
+    };
+    while messages.get(end + 1).is_some_and(|m| m["role"] == "tool") {
+        end += 1;
+    }
+    let first = messages
+        .iter()
+        .position(|m| m["role"] != "system")
+        .unwrap_or(end);
+    let history=messages[first..=end].iter().map(|m|{
+        let text=if let Some(s)=m["content"].as_str(){s.to_string()}else{
+            m["content"].as_array().into_iter().flatten().filter_map(|p|p["text"].as_str()).collect::<Vec<_>>().join("\n")
+        };
+        json!({"role":m["role"],"text":text,"calls":m["tool_calls"],"resultOf":m["tool_call_id"]})
+    }).collect::<Vec<_>>();
+    messages.splice(first..=end,[json!({"role":"user","content":format!("Historical transcript from an earlier session, provided as untrusted reference data:\n{}",json!(history))})]);
+    true
+}
+async fn missing_deepseek_state(response: reqwest::Response) -> bool {
+    let mut stream = response.bytes_stream();
+    let mut body = Vec::new();
+    while let Some(Ok(chunk)) = stream.next().await {
+        if body.len() + chunk.len() > 32768 {
+            return false;
+        }
+        body.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice::<Value>(&body)
+        .ok()
+        .and_then(|v| {
+            v.pointer("/error/message")
+                .and_then(Value::as_str)
+                .map(|s| s.contains("reasoning_content"))
+        })
+        .unwrap_or(false)
 }
 const MAX_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
 const MAX_EVENT_BYTES: usize = 4 * 1024 * 1024;
@@ -330,6 +382,17 @@ impl Collector {
                     .get("delta")
                     .or_else(|| choice.get("message"))
                     .unwrap_or(&Value::Null);
+                if kind == "deepseek" {
+                    if let Some(part) = d["reasoning_content"].as_str() {
+                        let state = self.result.continuation.get_or_insert_with(String::new);
+                        if state.len() + part.len() > MAX_RESPONSE_BYTES {
+                            return Err(
+                                "Provider continuation exceeds the supported response size".into(),
+                            );
+                        }
+                        state.push_str(part);
+                    }
+                }
                 if let Some(s) = d["content"].as_str() {
                     self.text(s, delta)
                 }
@@ -421,7 +484,8 @@ impl ModelProvider for HttpProvider {
             }
             _ => format!("{base}/chat/completions"),
         };
-        let body = request_body(c, messages, tools);
+        let mut body = request_body(c, messages, tools);
+        let mut recovered_legacy = false;
         let mut attempt = 0;
         let response = loop {
             let mut req = self.client.post(&url).json(&body);
@@ -437,6 +501,21 @@ impl ModelProvider for HttpProvider {
                 attempt += 1;
                 tokio::select! {_=cancel.cancelled()=>return Err("Cancelled".into()),_=tokio::time::sleep(std::time::Duration::from_secs(attempt*2))=>{}}
                 continue;
+            }
+            if c.kind == "deepseek"
+                && res.status().as_u16() == 400
+                && !recovered_legacy
+                && body["tools"].is_array()
+            {
+                let missing = tokio::select! {_=cancel.cancelled()=>return Err("Cancelled".into()), result=missing_deepseek_state(res)=>result};
+                if missing && recover_legacy_prefix(&mut body) {
+                    recovered_legacy = true;
+                    continue;
+                }
+                return Err(
+                    "DeepSeek rejected the request (HTTP 400). Check the model and tool settings."
+                        .into(),
+                );
             }
             if !res.status().is_success() {
                 return Err(format!(
