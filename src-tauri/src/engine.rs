@@ -431,7 +431,8 @@ impl Engine {
                     });
                 if !verified && verification_reminders < 2 {
                     verification_reminders += 1;
-                    let reminder=Message::new(&rt.session,"user","Verify the file changes with an appropriate test/build command. If verification is impossible, explicitly state that in your final response.".into());
+                    let mut reminder=Message::new(&rt.session,"user","Verify the file changes with an appropriate test/build command. If verification is impossible, explicitly state that in your final response.".into());
+                    reminder.observation = true;
                     self.store.put("message", &reminder.id, &reminder)?;
                     messages.push(reminder);
                     continue;
@@ -476,6 +477,9 @@ impl Engine {
                 emit(&rt.sink, &rt.session, "toolStart", json!(call));
                 let mut observed_before = None;
                 let result = async {
+                    if self.steering_pending(&rt.session)? {
+                        return Err("Skipped before starting: the user steered the request".into());
+                    }
                     let schema = schemas
                         .iter()
                         .find(|s| s.name == call.name)
@@ -498,18 +502,32 @@ impl Engine {
                     }
                     if needs_approval(&call.name, &mode) {
                         self.store.status(&rt.session, "approval")?;
-                        let approval = self
-                            .approvals
-                            .request(
-                                &rt.session,
-                                &call.name,
-                                &call.arguments,
-                                &rt.sink,
-                                &rt.cancel,
-                            )
-                            .await;
+                        let approval_cancel = rt.cancel.child_token();
+                        let request = self.approvals.request(
+                            &rt.session,
+                            &call.name,
+                            &call.arguments,
+                            &rt.sink,
+                            &approval_cancel,
+                        );
+                        tokio::pin!(request);
+                        let approval = loop {
+                            let notified = wake.notified();
+                            tokio::pin!(notified);
+                            notified.as_mut().enable();
+                            if self.steering_pending(&rt.session)? {
+                                approval_cancel.cancel();
+                            }
+                            tokio::select! {
+                                result = &mut request => break result,
+                                _ = &mut notified => {}
+                            }
+                        };
                         self.store.status(&rt.session, "running")?;
                         approval?;
+                    }
+                    if self.steering_pending(&rt.session)? {
+                        return Err("Skipped before starting: the user steered the request".into());
                     }
                     if execution_target.is_none()
                         && (call.name == "execute_command" || call.name.starts_with("mcp__"))

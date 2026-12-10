@@ -1,5 +1,6 @@
 import { ToolLabel } from "./McpBrand";
-import { ChatHistory } from "./ChatHistory";
+import { ChatTranscript } from "./ChatTranscript";
+import { QueuedPrompts } from "./QueuedPrompts";
 import { commands, ControlsPanel } from "./ChatCommands";
 import { remote } from "../lib/dispatch";
 import { ContextMeter, contextUsage } from "./ContextMeter";
@@ -7,7 +8,6 @@ import { EffortPicker } from "./EffortPicker";
 import { Choice } from "./Choice";
 import { ProviderIcon } from "./ProviderIcon";
 import { SkillPicker } from "./SkillPicker";
-import { EditPreview } from "./EditPreview";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowUp,
@@ -21,7 +21,6 @@ import {
   CircleAlert,
   Code2,
   Bug,
-  ScanLine,
   Bot,
   Command,
   FileText,
@@ -43,7 +42,6 @@ import type {
 } from "../lib/types";
 import { isRunning, native } from "../lib/api";
 import { Mark, Badge } from "./ui";
-import { Markdown } from "./Markdown";
 import { TerminalOutput } from "./Terminal";
 interface Attachment {
   name: string;
@@ -127,7 +125,6 @@ export function Chat({
 }) {
   const [panel, setPanel] = useState("");
   const [compactBusy, setCompactBusy] = useState(false);
-  const [queueBusy, setQueueBusy] = useState("");
   useEffect(() => setPanel(""), [session?.id]);
   const [suggestionIndex, setSuggestionIndex] = useState(0);
   const [dismissedDraft, setDismissedDraft] = useState<string | null>(null);
@@ -398,216 +395,44 @@ export function Chat({
           </div>
         ) : (
           <div className="conversation">
-            {messages
-              .filter((m) => m.role !== "tool")
-              .map((m) => (
-                <article className={`message ${m.role}`} key={m.id}>
-                  <div className="message-avatar">
-                    {m.observation ? (
-                      <ScanLine size={15} />
-                    ) : m.role === "user" ? (
-                      <span>Y</span>
-                    ) : (
-                      <ProviderIcon
-                        kind={m.author?.provider || currentAuthor.provider}
-                        size={17}
-                      />
-                    )}
-                  </div>
-                  <div className="message-body">
-                    <header>
-                      <strong>
-                        {m.observation
-                          ? "Computer Use"
-                          : m.role === "user"
-                            ? "You"
-                            : m.author?.model || currentAuthor.model}
-                      </strong>
-                      <span>
-                        {new Date(m.createdAt * 1000).toLocaleTimeString([], {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
-                      </span>
-                      {m.role === "assistant" && m.usage.outputTokens > 0 && (
-                        <span className="token-tag">
-                          {m.usage.outputTokens.toLocaleString()} tokens
-                        </span>
-                      )}
-                      {session && historyChanged && !m.observation && (
-                        <ChatHistory
-                          id={session.id}
-                          message={m.id}
-                          active={active}
-                          notify={notify}
-                          onChange={async (branch, restoredDraft) => {
-                            await historyChanged(branch);
-                            if (restoredDraft !== undefined) {
-                              setDraft(restoredDraft);
-                              setAttachments([]);
-                              input.current?.focus();
-                            }
-                          }}
-                        />
-                      )}
-                    </header>
-                    {m.content && !m.observation && (
-                      <Markdown
-                        text={m.content}
-                        projectId={project?.id}
-                        sessionId={session?.id}
-                      />
-                    )}{" "}
-                    {!!m.images?.length && (
-                      <div className="computer-screenshots">
-                        {m.images.map((image, i) => (
-                          <figure key={i}>
-                            <img
-                              src={`data:${image.mimeType};base64,${image.data}`}
-                              width={image.width}
-                              height={image.height}
-                              alt="Computer Use screenshot of the selected desktop"
-                              loading="lazy"
-                            />
-                            <figcaption>
-                              Computer Use · {image.width} × {image.height}
-                            </figcaption>
-                          </figure>
-                        ))}
-                      </div>
-                    )}
-                    {!!m.toolCalls.length && (
-                      <div className="tool-calls">
-                        {m.toolCalls.map((t) => {
-                          const result = toolResults.get(t.id);
-                          const value = result?.result as
-                            Record<string, unknown> | undefined;
-                          const ids = [
-                            value?.changeId,
-                            ...(Array.isArray(value?.changes)
-                              ? value.changes
-                              : []),
-                            ...(Array.isArray(value?.observedChanges)
-                              ? value.observedChanges
-                              : []),
-                          ];
-                          const edits = data.changes.filter((c) =>
-                            ids.includes(c.id),
-                          );
-                          const failed = !!(
-                            result?.result as
-                              Record<string, unknown> | undefined
-                          )?.error;
-                          return edits.length ? (
-                            <div key={t.id} className="inline-edits">
-                              {edits.map((c) => (
-                                <EditPreview
-                                  key={c.id}
-                                  change={c}
-                                  disabled={active}
-                                  refresh={refresh}
-                                  notify={notify}
-                                />
-                              ))}
-                            </div>
-                          ) : (
-                            <details
-                              key={t.id}
-                              className={`tool-call ${failed ? "failed" : ""}`}
-                            >
-                              <summary>
-                                {result ? (
-                                  failed ? (
-                                    <X size={14} />
-                                  ) : (
-                                    <Check size={14} />
-                                  )
-                                ) : active ? (
-                                  <LoaderCircle className="spin" size={14} />
-                                ) : (
-                                  <Square size={12} />
-                                )}
-                                <span>
-                                  <ToolLabel name={t.name} />
-                                </span>
-                                <code>
-                                  {typeof t.arguments.path === "string"
-                                    ? t.arguments.path
-                                    : typeof t.arguments.command === "string"
-                                      ? t.arguments.command.slice(0, 90)
-                                      : ""}
-                                </code>
-                                <ChevronDown size={13} />
-                              </summary>
-                              <pre>{JSON.stringify(t.arguments, null, 2)}</pre>
-                              {result && (
-                                <pre>
-                                  {JSON.stringify(result.result, null, 2).slice(
-                                    0,
-                                    12000,
-                                  )}
-                                </pre>
-                              )}
-                            </details>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                </article>
-              ))}
-            {remote &&
-              data.changes
-                .filter((c) => c.sessionId === session?.id && !c.hiddenFromChat)
-                .map((c) => (
-                  <EditPreview
-                    key={c.id}
-                    change={c}
-                    disabled={active}
-                    refresh={refresh}
-                    notify={notify}
-                  />
-                ))}
-            {streaming && (
-              <article className="message assistant streaming">
-                <div className="message-avatar">
-                  <ProviderIcon kind={currentAuthor.provider} size={17} />
-                </div>
-                <div className="message-body">
-                  <header>
-                    <strong>{currentAuthor.model}</strong>
-                    <span className="streaming-label">
-                      <span className="status-dot running" />
-                      Working
-                    </span>
-                  </header>
-                  <Markdown
-                    text={streaming}
-                    projectId={project?.id}
-                    sessionId={session?.id}
-                  />
-                </div>
-              </article>
-            )}
-            {active && !streaming && (
-              <div className="working-indicator">
-                <Mark small />
-                <span className="thinking-dots">
-                  <i />
-                  <i />
-                  <i />
-                </span>
-                <span>
-                  {session?.status === "approval"
-                    ? "Waiting for your approval"
-                    : session?.status === "compacting" ||
-                        (lastOperation?.kind === "compaction" &&
-                          lastOperation.data.phase === "started")
-                      ? "Compacting context…"
-                      : "Working on your request"}
-                </span>
-              </div>
-            )}
+            <ChatTranscript
+              messages={messages}
+              fallbackChanges={remote}
+              streaming={streaming}
+              active={active}
+              status={
+                session?.status === "approval" ? (
+                  "Waiting for approval"
+                ) : session?.status === "compacting" ||
+                  (lastOperation?.kind === "compaction" &&
+                    lastOperation.data.phase === "started") ? (
+                  "Compacting context…"
+                ) : currentTool ? (
+                  <ToolLabel name={currentTool} />
+                ) : (
+                  "Working…"
+                )
+              }
+              session={session}
+              projectId={project?.id}
+              author={currentAuthor}
+              data={data}
+              toolResults={toolResults}
+              refresh={refresh}
+              notify={notify}
+              onHistoryChange={
+                historyChanged
+                  ? async (branch, restoredDraft) => {
+                      await historyChanged(branch);
+                      if (restoredDraft !== undefined) {
+                        setDraft(restoredDraft);
+                        setAttachments([]);
+                        input.current?.focus();
+                      }
+                    }
+                  : undefined
+              }
+            />
             {events
               .filter((e) => e.kind === "error" || e.kind === "verification")
               .slice(-2)
@@ -707,47 +532,13 @@ export function Chat({
             }}
           />
         )}
-        {!!controls?.queue.length && (
-          <div className="queued-prompts" aria-label="Queued messages">
-            {controls.queue.map((q) => (
-              <div key={q.id}>
-                <span title={q.text}>{q.text}</span>
-                <button
-                  disabled={!!queueBusy || q.steering}
-                  onClick={async () => {
-                    setQueueBusy(q.id);
-                    try {
-                      await queueAction?.(q.id, "steer");
-                    } catch (e) {
-                      notify(String(e), true);
-                    } finally {
-                      setQueueBusy("");
-                    }
-                  }}
-                >
-                  {q.steering ? "Steering…" : "Steer"}
-                </button>
-                <button
-                  className="icon-button"
-                  disabled={!!queueBusy}
-                  aria-label="Remove queued message"
-                  onClick={async () => {
-                    setQueueBusy(q.id);
-                    try {
-                      await queueAction?.(q.id, "remove");
-                    } catch (e) {
-                      notify(String(e), true);
-                    } finally {
-                      setQueueBusy("");
-                    }
-                  }}
-                >
-                  <X size={13} />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
+        <QueuedPrompts
+          key={session?.id}
+          queue={controls?.queue || []}
+          action={queueAction}
+          notify={notify}
+          waitingForTool={!!currentTool}
+        />
         {!!suggestions.length && (
           <div
             className="command-panel suggestions"

@@ -16,7 +16,9 @@ export function ChatHistory({
   active,
   onChange,
   notify,
+  branchLabel = "Branch",
 }: {
+  branchLabel?: string;
   id: string;
   message: string;
   active: boolean;
@@ -62,13 +64,14 @@ export function ChatHistory({
     <>
       <span className="history-buttons">
         <button
-          className="icon-button"
+          className="history-branch"
           aria-label="Branch chat from here"
           title="Branch chat from here"
           disabled={busy}
           onClick={() => void act("branch")}
         >
           <GitFork size={14} />
+          <span>{branchLabel}</span>
         </button>
         <button
           className="icon-button"

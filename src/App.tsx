@@ -1,3 +1,4 @@
+import { reconcileControls } from "./lib/chat-controls";
 import { ToolLabel } from "./components/McpBrand";
 import {
   phoneRequest,
@@ -130,7 +131,17 @@ export default function App() {
     [activityWidth, setActivityWidth] = useState(
       () => Number(localStorage.getItem("desynced.activityWidth")) || 290,
     );
-  const [controls, setControls] = useState<Record<string, ChatControls>>({});
+  const [controls, updateControls] = useState<Record<string, ChatControls>>({});
+  const setControls = useCallback(
+    (
+      update: (
+        old: Record<string, ChatControls>,
+      ) => Record<string, ChatControls>,
+    ) => {
+      updateControls((old) => reconcileControls(old, update(old)));
+    },
+    [],
+  );
   const [historyRevision, setHistoryRevision] = useState(0);
   const currentRef = useRef(sessionId);
   currentRef.current = sessionId;
@@ -332,8 +343,8 @@ export default function App() {
             detail.messages.map((m) => ({
               ...m,
               sessionId,
-              toolCallId: null,
-              toolCalls: [],
+              toolCallId: m.toolCallId ?? null,
+              toolCalls: m.toolCalls ?? [],
             })),
           );
           setStreams({ [sessionId]: detail.preview });

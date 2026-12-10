@@ -877,3 +877,123 @@ a:focus-visible {
 .history-modal > header {
   padding: 20px 24px 16px;
 }
+
+/* One response per run, with optional detail rather than repeated model cards. */
+.message-actions {
+  display: flex;
+  align-items: center;
+  margin-top: 10px;
+  min-height: 26px;
+}
+.message-body .history-buttons {
+  opacity: 1;
+  margin-left: 0;
+  align-items: center;
+  gap: 6px;
+}
+.history-branch {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px;
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.history-branch:hover {
+  color: #eee;
+  background: var(--raised);
+}
+.history-branch:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.agent-turn > .message-avatar {
+  background: transparent;
+  border-color: transparent;
+}
+.run-activity {
+  margin: 0 0 14px;
+  min-width: 0;
+}
+.run-activity > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  list-style: none;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 12px;
+  padding: 5px 0;
+  width: fit-content;
+  max-width: 100%;
+}
+.run-activity > summary::-webkit-details-marker {
+  display: none;
+}
+.run-activity > summary > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.run-activity > summary > svg {
+  flex-shrink: 0;
+}
+.run-activity > summary:hover {
+  color: #eee;
+}
+.run-activity > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 3px;
+}
+.run-activity[open] > summary .activity-chevron {
+  transform: rotate(180deg);
+}
+.run-steps {
+  border-left: 1px solid var(--border);
+  margin: 10px 0 5px 5px;
+  padding-left: 16px;
+  min-width: 0;
+}
+.run-step {
+  min-width: 0;
+  margin: 0 0 20px;
+}
+.run-step:last-child {
+  margin-bottom: 0;
+}
+.run-step .markdown {
+  font-size: 13px;
+}
+.run-step .tool-call {
+  background: transparent;
+}
+.run-step .tool-call pre {
+  max-height: 320px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.activity-note {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.final-answer {
+  min-width: 0;
+}
+@media (max-width: 600px) {
+  .run-steps {
+    padding-left: 10px;
+    margin-left: 0;
+  }
+  .run-step .tool-call summary code {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}

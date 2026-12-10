@@ -99,7 +99,15 @@ export type PhoneChat = {
   controls?: import("./types").ChatControls;
   messages: Pick<
     Message,
-    "role" | "id" | "createdAt" | "content" | "usage" | "author"
+    | "role"
+    | "id"
+    | "createdAt"
+    | "content"
+    | "usage"
+    | "author"
+    | "toolCalls"
+    | "toolCallId"
+    | "observation"
   >[];
   preview: string;
   activity: AgentEvent[];

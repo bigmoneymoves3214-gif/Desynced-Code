@@ -1,0 +1,285 @@
+import type { ReactNode } from "react";
+import type { Bootstrap, Message, Session } from "../lib/types";
+import { groupTranscript, toolResultText } from "../lib/transcript";
+import { ProviderIcon } from "./ProviderIcon";
+import { ChatHistory } from "./ChatHistory";
+import { ToolLabel } from "./McpBrand";
+import { EditPreview } from "./EditPreview";
+import { Markdown } from "./Markdown";
+import { Check, X, Square, LoaderCircle, ChevronDown } from "../lib/icons";
+
+export function ChatTranscript({
+  messages,
+  streaming,
+  active,
+  status,
+  session,
+  projectId,
+  author,
+  data,
+  toolResults,
+  refresh,
+  notify,
+  onHistoryChange,
+  fallbackChanges = false,
+}: {
+  fallbackChanges?: boolean;
+  messages: Message[];
+  streaming: string;
+  active: boolean;
+  status: ReactNode;
+  session?: Session;
+  projectId?: string;
+  author: { provider: string; model: string };
+  data: Bootstrap;
+  toolResults: Map<string, Record<string, unknown>>;
+  refresh: () => Promise<void>;
+  notify: (message: string, error?: boolean) => void;
+  onHistoryChange?: (branch?: Session, draft?: string) => Promise<void>;
+}) {
+  const groups = groupTranscript(messages, active || !!streaming);
+  const referencedEdits = new Set<unknown>();
+  for (const entry of toolResults.values()) {
+    const value = entry.result as Record<string, unknown> | undefined;
+    if (value?.changeId) referencedEdits.add(value.changeId);
+    for (const field of [value?.changes, value?.observedChanges])
+      if (Array.isArray(field)) field.forEach((id) => referencedEdits.add(id));
+  }
+  const extraEdits = fallbackChanges
+    ? data.changes.filter(
+        (c) =>
+          c.sessionId === session?.id &&
+          !c.hiddenFromChat &&
+          !referencedEdits.has(c.id),
+      )
+    : [];
+  const history = (m: Message, label = "Branch") =>
+    session &&
+    onHistoryChange &&
+    !m.observation && (
+      <ChatHistory
+        id={session.id}
+        message={m.id}
+        active={active}
+        notify={notify}
+        onChange={onHistoryChange}
+        branchLabel={label}
+      />
+    );
+  function content(m: Message) {
+    return (
+      <>
+        {m.content && !m.observation && (
+          <Markdown
+            text={m.content}
+            projectId={projectId}
+            sessionId={session?.id}
+          />
+        )}{" "}
+        {!!m.images?.length && (
+          <div className="computer-screenshots">
+            {m.images.map((image, i) => (
+              <figure key={i}>
+                <img
+                  src={`data:${image.mimeType};base64,${image.data}`}
+                  width={image.width}
+                  height={image.height}
+                  alt="Computer Use screenshot of the selected desktop"
+                  loading="lazy"
+                />
+                <figcaption>
+                  Computer Use · {image.width} × {image.height}
+                </figcaption>
+              </figure>
+            ))}
+          </div>
+        )}
+        {!!m.toolCalls.length && (
+          <div className="tool-calls">
+            {m.toolCalls.map((t) => {
+              const result = toolResults.get(t.id);
+              const value = result?.result as
+                Record<string, unknown> | undefined;
+              const ids = [
+                value?.changeId,
+                ...(Array.isArray(value?.changes) ? value.changes : []),
+                ...(Array.isArray(value?.observedChanges)
+                  ? value.observedChanges
+                  : []),
+              ];
+              const edits = data.changes.filter((c) => ids.includes(c.id));
+              const failed = !!(
+                result?.result as Record<string, unknown> | undefined
+              )?.error;
+              return edits.length ? (
+                <div key={t.id} className="inline-edits">
+                  {edits.map((c) => (
+                    <EditPreview
+                      key={c.id}
+                      change={c}
+                      disabled={active}
+                      refresh={refresh}
+                      notify={notify}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <details
+                  key={t.id}
+                  className={`tool-call ${failed ? "failed" : ""}`}
+                >
+                  <summary>
+                    {result ? (
+                      failed ? (
+                        <X size={14} />
+                      ) : (
+                        <Check size={14} />
+                      )
+                    ) : active && groups.at(-1)?.messages.includes(m) ? (
+                      <LoaderCircle className="spin" size={14} />
+                    ) : (
+                      <Square size={12} />
+                    )}
+                    <span>
+                      <ToolLabel name={t.name} />
+                    </span>
+                    <code>
+                      {typeof t.arguments.path === "string"
+                        ? t.arguments.path
+                        : typeof t.arguments.command === "string"
+                          ? t.arguments.command.slice(0, 90)
+                          : ""}
+                    </code>
+                    <ChevronDown size={13} />
+                  </summary>
+                  <pre>{JSON.stringify(t.arguments, null, 2)}</pre>
+                  {result && <pre>{toolResultText(result.result)}</pre>}
+                </details>
+              );
+            })}
+          </div>
+        )}
+      </>
+    );
+  }
+  return (
+    <>
+      {groups.map((group, index) => {
+        if (group.kind === "user") {
+          const m = group.messages[0];
+          return (
+            <article className="message user" key={group.id}>
+              <div className="message-avatar">
+                <span>Y</span>
+              </div>
+              <div className="message-body">
+                <header>
+                  <strong>You</strong>
+                </header>
+                {content(m)}
+                <footer className="message-actions">{history(m)}</footer>
+              </div>
+            </article>
+          );
+        }
+        const live = index === groups.length - 1 && (active || !!streaming);
+        const last = group.messages.at(-1);
+        const fallbackEdits = index === groups.length - 1 ? extraEdits : [];
+        const final =
+          !live && last?.role === "assistant" && !last.toolCalls?.length
+            ? last
+            : undefined;
+        const steps = group.messages.filter(
+          (m) =>
+            m !== final &&
+            (m.content || m.toolCalls?.length || m.images?.length),
+        );
+        const speaker =
+          final?.author ||
+          group.messages.find((m) => m.author)?.author ||
+          author;
+        const branchPoint = [...group.messages]
+          .reverse()
+          .find((m) => m.role === "assistant" && !m.observation);
+        return (
+          <article
+            className={`message assistant agent-turn${live ? " live" : ""}`}
+            key={group.id}
+          >
+            <div className="message-avatar">
+              <ProviderIcon kind={speaker.provider} size={17} />
+            </div>
+            <div className="message-body">
+              <header>
+                <strong>{speaker.model}</strong>
+              </header>
+              {(steps.length > 0 || fallbackEdits.length > 0 || live) && (
+                <details className="run-activity">
+                  <summary>
+                    {live ? (
+                      <LoaderCircle size={13} className="spin" />
+                    ) : (
+                      <Check size={13} />
+                    )}
+                    <span>
+                      {live
+                        ? status
+                        : `Activity · ${steps.length + fallbackEdits.length} ${steps.length + fallbackEdits.length === 1 ? "step" : "steps"}`}
+                    </span>
+                    <ChevronDown size={13} className="activity-chevron" />
+                  </summary>
+                  <div className="run-steps">
+                    {steps.map((m) => (
+                      <div className="run-step" key={m.id}>
+                        {m.observation && !m.images?.length ? (
+                          <p className="activity-note">{m.content}</p>
+                        ) : (
+                          content(m)
+                        )}
+                        {m.role === "assistant" && (
+                          <footer className="message-actions">
+                            {history(m)}
+                          </footer>
+                        )}
+                      </div>
+                    ))}
+                    {fallbackEdits.map((change) => (
+                      <EditPreview
+                        key={change.id}
+                        change={change}
+                        disabled={active}
+                        refresh={refresh}
+                        notify={notify}
+                      />
+                    ))}
+                    {live && !steps.length && (
+                      <p className="activity-note">{status}</p>
+                    )}
+                  </div>
+                </details>
+              )}
+              {final && <div className="final-answer">{content(final)}</div>}
+              {live && streaming && (
+                <div className="streaming">
+                  <Markdown
+                    text={streaming}
+                    projectId={projectId}
+                    sessionId={session?.id}
+                  />
+                </div>
+              )}
+              {branchPoint && !live && (
+                <footer className="message-actions">
+                  {history(
+                    branchPoint,
+                    index === groups.length - 1 ? "Branch chat" : "Branch",
+                  )}
+                </footer>
+              )}
+            </div>
+          </article>
+        );
+      })}
+    </>
+  );
+}

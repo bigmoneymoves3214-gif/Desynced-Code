@@ -22,13 +22,23 @@ impl Store {
         db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
  CREATE TABLE IF NOT EXISTS records (kind TEXT NOT NULL,id TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(kind,id));
  CREATE INDEX IF NOT EXISTS message_session ON records(json_extract(body,'$.sessionId')) WHERE kind='message';
+ CREATE TABLE IF NOT EXISTS chat_control_versions (session TEXT PRIMARY KEY, version INTEGER NOT NULL);
+ CREATE TRIGGER IF NOT EXISTS controls_insert AFTER INSERT ON records WHEN NEW.kind IN ('chatQueue','goal','compaction') BEGIN
+ INSERT INTO chat_control_versions VALUES(NEW.id,1) ON CONFLICT(session) DO UPDATE SET version=version+1; END;
+ CREATE TRIGGER IF NOT EXISTS controls_update AFTER UPDATE ON records WHEN NEW.kind IN ('chatQueue','goal','compaction') BEGIN
+ INSERT INTO chat_control_versions VALUES(NEW.id,1) ON CONFLICT(session) DO UPDATE SET version=version+1; END;
+ CREATE TRIGGER IF NOT EXISTS controls_delete AFTER DELETE ON records WHEN OLD.kind IN ('chatQueue','goal','compaction') BEGIN
+ INSERT INTO chat_control_versions VALUES(OLD.id,1) ON CONFLICT(session) DO UPDATE SET version=version+1; END;
  CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY,session TEXT,body TEXT NOT NULL);
  CREATE INDEX IF NOT EXISTS audit_session ON audit(session,id);
  CREATE VIRTUAL TABLE IF NOT EXISTS knowledge USING fts5(title,body,source,version);").map_err(|e|e.to_string())?;
         // A running process cannot survive an application restart. Keep history, clear stale states.
         let store = Self { db: Mutex::new(db) };
         for mut session in store.list::<Session>("session")? {
-            if matches!(session.status.as_str(), "running" | "approval" | "compacting") {
+            if matches!(
+                session.status.as_str(),
+                "running" | "approval" | "compacting"
+            ) {
                 if let Some(mut goal) = store.optional::<serde_json::Value>("goal", &session.id)? {
                     if goal["status"] == "active" {
                         goal["status"] = "paused".into();
@@ -40,6 +50,18 @@ impl Store {
             }
         }
         Ok(store)
+    }
+    /// One SQL snapshot keeps the payload and its persisted ordering token consistent.
+    pub fn control_snapshot(&self, session: &str) -> Result<serde_json::Value> {
+        let db = self.db.lock().map_err(|e| e.to_string())?;
+        let body: String = db.query_row(
+            "SELECT json_object('revision',coalesce((SELECT version FROM chat_control_versions WHERE session=?1),0),
+            'queue',json(coalesce((SELECT body FROM records WHERE kind='chatQueue' AND id=?1),'[]')),
+            'goal',json((SELECT body FROM records WHERE kind='goal' AND id=?1)),
+            'compaction',json((SELECT body FROM records WHERE kind='compaction' AND id=?1)))",
+            [session], |row| row.get(0),
+        ).map_err(|e| e.to_string())?;
+        serde_json::from_str(&body).map_err(|e| e.to_string())
     }
     pub fn put<T: Serialize>(&self, kind: &str, id: &str, value: &T) -> Result<()> {
         let body = serde_json::to_string(value).map_err(|e| e.to_string())?;
@@ -126,15 +148,18 @@ impl Store {
             .filter(|m| m.session_id == session)
             .collect())
     }
-    /// Bounded phone transcript; screenshot and tool payloads stay out of the query.
+    /// Bounded phone transcript, including activity but excluding images and provider state.
     pub fn dispatch_messages(&self, session: &str) -> Result<Vec<serde_json::Value>> {
         let db = self.db.lock().map_err(|e| e.to_string())?;
-        let mut query = db.prepare("SELECT json_object('id',id,'role',json_extract(body,'$.role'),'content',json_extract(body,'$.content'), 'createdAt',json_extract(body,'$.createdAt'),'author',json_extract(body,'$.author'),
+        let mut query = db.prepare("SELECT json_object('id',id,'role',json_extract(body,'$.role'),'content',CASE WHEN kind='message' AND json_extract(body,'$.role')='tool' AND length(json_extract(body,'$.content'))>12000 THEN (json_object('preview',substr(json_extract(body,'$.content'),1,12000),'truncated',1) || '') ELSE substr(json_extract(body,'$.content'),1,100000) END,
+            'toolCallId',json_extract(body,'$.toolCallId'),'observation',json_extract(body,'$.observation'),
+            'toolCalls',json(coalesce((SELECT json_group_array(json_object('id',json_extract(value,'$.id'),'name',json_extract(value,'$.name'),
+                'arguments',json(CASE WHEN length(json_extract(value,'$.arguments'))>12000 THEN json_object('preview',substr(json_extract(value,'$.arguments'),1,12000)) ELSE coalesce(json_extract(value,'$.arguments'),'{}') END))) FROM json_each(body,'$.toolCalls')),'[]')), 'createdAt',json_extract(body,'$.createdAt'),'author',json_extract(body,'$.author'),
             'usage',json_object(
                 'inputTokens',coalesce(json_extract(body,'$.usage.inputTokens'),0),
                 'outputTokens',coalesce(json_extract(body,'$.usage.outputTokens'),0),
                 'estimatedCost',json_extract(body,'$.usage.estimatedCost')
-            )) FROM records WHERE kind='message'  AND json_extract(body,'$.sessionId')=?1 AND json_extract(body,'$.role') IN ('user','assistant') ORDER BY rowid DESC LIMIT 60").map_err(|e|e.to_string())?;
+            )) FROM records WHERE kind='message'  AND json_extract(body,'$.sessionId')=?1 AND json_extract(body,'$.role') IN ('user','assistant','tool') ORDER BY rowid DESC LIMIT 60").map_err(|e|e.to_string())?;
         let rows = query
             .query_map([session], |row| row.get::<_, String>(0))
             .map_err(|e| e.to_string())?;
@@ -346,5 +371,61 @@ mod tests {
             .list::<serde_json::Value>("message")
             .unwrap()
             .is_empty());
+    }
+    #[test]
+    fn controls_remain_ordered_across_deletes_batches_and_restart() {
+        use serde_json::json;
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("controls.db");
+        let store = Store::open(&path).unwrap();
+        assert_eq!(store.control_snapshot("s").unwrap()["revision"], 0);
+        store.put("chatQueue", "s", &json!([{"id":"q"}])).unwrap();
+        let queued = store.control_snapshot("s").unwrap();
+        store
+            .put_batch(vec![
+                ("chatQueue".into(), "s".into(), json!([])),
+                ("goal".into(), "s".into(), json!({"text":"Task"})),
+            ])
+            .unwrap();
+        let consumed = store.control_snapshot("s").unwrap();
+        assert!(consumed["revision"].as_u64().unwrap() > queued["revision"].as_u64().unwrap());
+        assert_eq!(consumed["queue"], json!([]));
+        store.delete("goal", "s").unwrap();
+        let cleared = store.control_snapshot("s").unwrap();
+        assert!(cleared["revision"].as_u64().unwrap() > consumed["revision"].as_u64().unwrap());
+        assert!(cleared["goal"].is_null());
+        drop(store);
+        assert_eq!(
+            Store::open(&path).unwrap().control_snapshot("s").unwrap(),
+            cleared
+        );
+    }
+    #[test]
+    fn phone_activity_preserves_tool_links_and_bounds_output_without_provider_state() {
+        use serde_json::json;
+        let d = tempfile::tempdir().unwrap();
+        let store = Store::open(&d.path().join("phone.db")).unwrap();
+        let mut m = Message::new("s", "assistant", "Running tests".into());
+        m.tool_calls.push(ToolCall {
+            id: "call".into(),
+            name: "execute_command".into(),
+            arguments: json!({"command":"npm test"}),
+            provider_data: Some(json!("private-provider-signature")),
+        });
+        store.put("message", &m.id, &m).unwrap();
+        let mut result = Message::new("s", "tool", json!({"stdout":"a".repeat(50000)}).to_string());
+        result.tool_call_id = Some("call".into());
+        store.put("message", &result.id, &result).unwrap();
+        let phone = store.dispatch_messages("s").unwrap();
+        assert_eq!(phone.len(), 2);
+        assert_eq!(phone[0]["toolCalls"][0]["arguments"]["command"], "npm test");
+        assert_eq!(phone[1]["toolCallId"], "call");
+        let output: serde_json::Value =
+            serde_json::from_str(phone[1]["content"].as_str().unwrap()).unwrap();
+        assert_eq!(output["truncated"], 1);
+        assert!(output["preview"].as_str().unwrap().len() <= 12000);
+        assert!(!json!(phone)
+            .to_string()
+            .contains("private-provider-signature"));
     }
 }

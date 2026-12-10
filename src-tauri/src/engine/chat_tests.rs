@@ -306,3 +306,55 @@ async fn automatic_compaction_summarizes_before_requesting_the_next_answer() {
     idle(&e).await;
     assert_eq!(e.store.messages("s").unwrap().len(), 10);
 }
+
+#[tokio::test]
+async fn steering_releases_approval_and_skips_remaining_unstarted_tools() {
+    let (dir, e, mut rx) = setup();
+    e.store.put("setting", "permissionMode", &"ask").unwrap();
+    let sink: EventSink = Arc::new(|_| {});
+    e.start("s".into(), "Make changes".into(), sink.clone())
+        .unwrap();
+    let (_, _, reply) = request(&mut rx).await;
+    reply
+        .send(Completion {
+            calls: ["one.txt", "two.txt"]
+                .iter()
+                .map(|path| ToolCall {
+                    id: path.to_string(),
+                    name: "write_file".into(),
+                    arguments: json!({"path":path,"content":"should not be written","expectedHash":"missing"}),
+                    provider_data: None,
+                })
+                .collect(),
+            ..Default::default()
+        })
+        .unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while e.approvals.list().unwrap().is_empty() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    e.start("s".into(), "Do not write those files".into(), sink.clone())
+        .unwrap();
+    let before = e.chat_controls("s").unwrap();
+    let id = before["queue"][0]["id"].as_str().unwrap();
+    let steered = e.queue_action("s", id, "steer", sink.clone()).unwrap();
+    let (context, _, reply) = request(&mut rx).await;
+    assert_eq!(context.last().unwrap().content, "Do not write those files");
+    assert_eq!(context.iter().filter(|m| m.role == "tool").count(), 2);
+    assert!(e.approvals.list().unwrap().is_empty());
+    assert!(!dir.path().join("one.txt").exists());
+    assert!(!dir.path().join("two.txt").exists());
+    let consumed = e.chat_controls("s").unwrap();
+    assert!(consumed["revision"].as_u64().unwrap() > steered["revision"].as_u64().unwrap());
+    assert!(steered["revision"].as_u64().unwrap() > before["revision"].as_u64().unwrap());
+    assert_eq!(
+        e.queue_action("s", id, "remove", sink.clone()).unwrap(),
+        consumed
+    );
+    assert_eq!(e.queue_action("s", id, "steer", sink).unwrap(), consumed);
+    reply.send(answer("Understood")).unwrap();
+    idle(&e).await;
+}

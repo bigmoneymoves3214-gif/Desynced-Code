@@ -173,6 +173,7 @@ export interface CompactionInfo {
   createdAt: number;
 }
 export interface ChatControls {
+  revision?: number;
   compaction?: CompactionInfo | null;
   queue: { id: string; text: string; steering: boolean }[];
   goal: { text: string; status: string; evidence?: string } | null;

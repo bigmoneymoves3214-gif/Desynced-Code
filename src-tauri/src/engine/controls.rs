@@ -37,10 +37,22 @@ impl Engine {
     }
     pub fn chat_controls(&self, session: &str) -> Result<Value> {
         let _: Session = self.store.get("session", session)?;
-        Ok(json!({"queue": self.queue(session)?.iter().map(|q| json!({
-            "id":q.id,"text":q.prompt.chars().take(240).collect::<String>(), "steering":q.steer
-        })).collect::<Vec<_>>(), "goal":self.store.optional::<Value>("goal",session)?, "compaction":self.store.optional::<Value>("compaction",session)?.map(|c| json!({"lastMessageId":c["lastMessageId"],"beforeTokens":c["beforeTokens"],"afterTokens":c["afterTokens"],"createdAt":c["createdAt"]}))}))
+        let snapshot = self.store.control_snapshot(session)?;
+        let queue: Vec<Queued> =
+            serde_json::from_value(snapshot["queue"].clone()).map_err(|e| e.to_string())?;
+        let c = &snapshot["compaction"];
+        Ok(
+            json!({"revision":snapshot["revision"], "queue":queue.iter().map(|q|json!({
+                "id":q.id,"text":q.prompt.chars().take(240).collect::<String>(),"steering":q.steer
+            })).collect::<Vec<_>>(), "goal":snapshot["goal"], "compaction":if c.is_null() { Value::Null } else {
+                json!({"lastMessageId":c["lastMessageId"],"beforeTokens":c["beforeTokens"],"afterTokens":c["afterTokens"],"createdAt":c["createdAt"]})
+            }}),
+        )
     }
+    pub(super) fn steering_pending(&self, session: &str) -> Result<bool> {
+        Ok(self.queue(session)?.iter().any(|q| q.steer))
+    }
+
     pub(super) fn changed(&self, session: &str, sink: &EventSink) {
         if let Ok(v) = self.chat_controls(session) {
             emit(sink, session, "chatControls", v);
@@ -80,10 +92,13 @@ impl Engine {
     ) -> Result<Value> {
         let _guard = self.scheduler.lock().map_err(|e| e.to_string())?;
         let mut queue = self.queue(sid)?;
-        let index = queue
-            .iter()
-            .position(|q| q.id == item)
-            .ok_or("This message is no longer queued")?;
+        if !matches!(action, "remove" | "steer") {
+            return Err("Unknown queue action".into());
+        }
+        let Some(index) = queue.iter().position(|q| q.id == item) else {
+            // A consumed/removed item is already resolved, including delayed UI clicks.
+            return self.chat_controls(sid);
+        };
         match action {
             "remove" => {
                 queue.remove(index);
