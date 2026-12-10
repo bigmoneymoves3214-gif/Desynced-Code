@@ -1,0 +1,15 @@
+[
+  {"provider":"deepseek","models":["deepseek-flash","deepseek-v4-flash","deepseek-v4-flash-vision-exp","deepseek-v4-pro"],"levels":["off","low","high","max"]},
+  {"provider":"openai","models":["o1","o3","o3-mini","o4-mini"],"levels":["low","medium","high"]},
+  {"provider":"openai","models":["gpt-5","gpt-5-mini","gpt-5-nano"],"levels":["minimal","low","medium","high"]},
+  {"provider":"openai","models":["gpt-5.1"],"levels":["off","low","medium","high"]},
+  {"provider":"openai","models":["gpt-5.2","gpt-5.4","gpt-5.4-mini","gpt-5.4-nano","gpt-5.5"],"levels":["off","low","medium","high","xhigh"]},
+  {"provider":"openai","textOnly":true,"models":["gpt-6.2-astra","gpt-6.2-sol","gpt-6.1-terra","gpt-6.1-sol","gpt-6-astra","gpt-6-sol","gpt-6-luna","gpt-5.6-luna"],"levels":["low","medium","high","xhigh"]},
+  {"provider":"anthropic","models":["claude-opus-4-5"],"levels":["low","medium","high"]},
+  {"provider":"anthropic","models":["claude-opus-4-6","claude-sonnet-4-6"],"levels":["low","medium","high","max"]},
+  {"provider":"anthropic","models":["claude-opus-4-7","claude-opus-4-8","claude-opus-5","claude-opus-5-5","claude-sonnet-5","claude-sonnet-5-5","claude-haiku-5-5","claude-fable-5","claude-fable-5-1","claude-fable-5-2"],"levels":["low","medium","high","xhigh","max"]},
+  {"provider":"gemini","models":["gemini-3-pro-preview"],"levels":["low","high"]},
+  {"provider":"gemini","models":["gemini-3.1-pro-preview","gemini-3.8-flash","gemini-4-carbon","gemini-4-argon"],"levels":["low","medium","high"]},
+  {"provider":"gemini","models":["gemini-3-flash-preview","gemini-3.1-flash-lite","gemini-3.5-flash-lite","gemini-3.6-flash"],"levels":["minimal","low","medium","high"]},
+  {"provider":"gemini","models":["gemini-4-neon","gemini-4-hydrogen"],"levels":["low","medium","high","xhigh"]}
+]

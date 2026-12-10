@@ -46,6 +46,7 @@ fn setup() -> (
         output_price: None,
     };
     let session = Session {
+        reasoning_effort: None,
         id: "s".into(),
         project_id: "p".into(),
         provider_id: "test".into(),

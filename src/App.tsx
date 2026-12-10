@@ -90,6 +90,11 @@ export default function App() {
     [page, setPage] = useState<Page>("chat"),
     [projectId, setProjectId] = useState(""),
     [sessionId, setSessionId] = useState(""),
+    [effortChoice, setDraftEffort] = useState<{
+      provider: string;
+      model: string;
+      level: string;
+    } | null>(null),
     [providerId, setProviderId] = useState(""),
     [executionTarget, setExecutionTarget] = useState(""),
     [enabledSkills, setEnabledSkills] = useState<string[]>([]),
@@ -399,6 +404,7 @@ export default function App() {
     localStorage.setItem("desynced.activityWidth", String(activityWidth));
   }, [sidebarCollapsed, activityOpen, sidebarWidth, activityWidth]);
   const newSession = useCallback(() => {
+    setDraftEffort(null);
     setSessionId("");
     setPage("chat");
     setMessages([]);
@@ -423,6 +429,12 @@ export default function App() {
     project = data.projects.find(
       (p) => p.id === (session?.projectId || projectId),
     );
+  const draftModel =
+    data.providers.find((p) => p.config.id === providerId)?.config.model || "";
+  const draftEffort =
+    effortChoice?.provider === providerId && effortChoice.model === draftModel
+      ? effortChoice.level
+      : null;
   const selectSession = (s: Session) => {
     setSessionId(s.id);
     setProjectId(s.projectId);
@@ -511,6 +523,7 @@ export default function App() {
           projectId: project.id,
           title: prompt.split("\n")[0].slice(0, 60),
           providerId,
+          reasoningEffort: draftEffort,
           executionTarget: executionTarget || null,
           enabledSkills,
         });
@@ -565,6 +578,7 @@ export default function App() {
           sessions: d.sessions.map((s) => (s.id === updated.id ? updated : s)),
         }));
       }
+      setDraftEffort(null);
       setProviderId(id);
     } catch (e) {
       notify(String(e), true);
@@ -1012,6 +1026,33 @@ export default function App() {
                     }}
                     providerId={providerId}
                     chooseProvider={(id) => void chooseProvider(id)}
+                    reasoningEffort={
+                      session ? session.reasoningEffort : draftEffort
+                    }
+                    chooseEffort={async (reasoningEffort) => {
+                      if (!session) {
+                        setDraftEffort(
+                          reasoningEffort === "default"
+                            ? null
+                            : {
+                                provider: providerId,
+                                model: draftModel,
+                                level: reasoningEffort,
+                              },
+                        );
+                        return;
+                      }
+                      const updated = await api<Session>("chat.effort", {
+                        id: session.id,
+                        reasoningEffort,
+                      });
+                      setData((d) => ({
+                        ...d,
+                        sessions: d.sessions.map((s) =>
+                          s.id === updated.id ? updated : s,
+                        ),
+                      }));
+                    }}
                     choosePermission={async (mode) => {
                       await api("settings.permission", { mode });
                       setData((d) => ({ ...d, permissionMode: mode }));

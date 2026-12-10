@@ -17,6 +17,18 @@ pub(super) struct ActiveRun {
 }
 
 impl Engine {
+    pub(crate) fn set_effort(&self, id: &str, value: &Value) -> Result<Session> {
+        let _guard = self.scheduler.lock().map_err(|e| e.to_string())?;
+        if self.is_active(id) {
+            return Err("Change effort after this run finishes".into());
+        }
+        let mut session: Session = self.store.get("session", id)?;
+        let provider: ProviderConfig = self.store.get("provider", &session.provider_id)?;
+        session.reasoning_effort = crate::reasoning::selection(&provider, &session.model, value)?;
+        self.store.put("session", id, &session)?;
+        Ok(session)
+    }
+
     fn queue(&self, session: &str) -> Result<Vec<Queued>> {
         Ok(self
             .store
@@ -253,6 +265,7 @@ mod tests {
         let store = Arc::new(Store::open(&dir.path().join("db")).unwrap());
         let e = Arc::new(Engine::new(store.clone()));
         let s = Session {
+            reasoning_effort: None,
             id: "s".into(),
             project_id: "p".into(),
             provider_id: "x".into(),

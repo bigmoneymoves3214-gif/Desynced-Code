@@ -50,6 +50,96 @@ fn config(kind: &str, url: &str) -> ProviderConfig {
     }
 }
 #[tokio::test]
+async fn reasoning_picks_reach_each_http_dialect_and_default_sends_no_override() {
+    let (mut child, url) = server("provider-server.mjs", &[]).await;
+    for (kind, model, effort, pointer, expected) in [
+        (
+            "deepseek",
+            "deepseek-flash",
+            Some("max"),
+            "/reasoning_effort",
+            json!("max"),
+        ),
+        (
+            "deepseek",
+            "deepseek-v4-pro",
+            Some("off"),
+            "/thinking/type",
+            json!("disabled"),
+        ),
+        ("deepseek", "deepseek-flash", None, "/thinking", Value::Null),
+        (
+            "openai",
+            "gpt-5.4-2026-03-05",
+            Some("off"),
+            "/reasoning_effort",
+            json!("none"),
+        ),
+        (
+            "anthropic",
+            "claude-opus-4-6",
+            Some("high"),
+            "/output_config/effort",
+            json!("high"),
+        ),
+        (
+            "gemini",
+            "gemini-3.1-pro-preview",
+            Some("medium"),
+            "/generationConfig/thinkingConfig/thinkingLevel",
+            json!("MEDIUM"),
+        ),
+        (
+            "openrouter",
+            "configured",
+            Some("high"),
+            "/reasoning/effort",
+            json!("high"),
+        ),
+        (
+            "custom",
+            "configured",
+            Some("low"),
+            "/reasoning_effort",
+            json!("low"),
+        ),
+    ] {
+        let mut cfg = config(kind, &format!("{url}/inspect-effort"));
+        cfg.model = model.into();
+        cfg.capabilities.streaming = false;
+        cfg.capabilities.reasoning = matches!(kind, "openrouter" | "custom");
+        let mut provider = HttpProvider::new(cfg, "fixture".into()).unwrap();
+        provider.reasoning_effort = effort.map(str::to_owned);
+        let answer = provider
+            .complete(
+                &[Message::new("s", "user", "test".into())],
+                &[],
+                Arc::new(|_| {}),
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        let body: Value = serde_json::from_str(&answer.content).unwrap();
+        assert_eq!(
+            body.pointer(pointer).unwrap_or(&Value::Null),
+            &expected,
+            "{model}"
+        );
+        if kind == "openai" {
+            assert!(body.get("max_tokens").is_none());
+            assert_eq!(body["max_completion_tokens"], 4096);
+        }
+        if kind == "deepseek" {
+            if effort == Some("max") {
+                assert_eq!(body["thinking"]["type"], "enabled");
+            } else {
+                assert!(body.get("reasoning_effort").is_none());
+            }
+        }
+    }
+    child.kill().await.unwrap();
+}
+#[tokio::test]
 async fn provider_http_dialects_stream_utf8_and_usage() {
     let (mut child, url) = server("provider-server.mjs", &[]).await;
     for kind in [

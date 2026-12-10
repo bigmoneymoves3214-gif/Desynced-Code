@@ -42,6 +42,8 @@ type WireState = {
     model: string;
     kind: string;
     contextWindow: number;
+    reasoning?: boolean;
+    tools?: boolean;
   }[];
 };
 export async function phoneState(
@@ -82,8 +84,8 @@ export async function phoneState(
           contextWindow: p.contextWindow,
           streaming: true,
           vision: false,
-          tools: true,
-          reasoning: false,
+          tools: p.tools ?? true,
+          reasoning: !!p.reasoning,
           structuredOutput: false,
           maxOutput: 0,
           source: "host",
@@ -116,7 +118,9 @@ export function phoneAction<T>(
         projectId: payload.projectId,
         providerId: payload.providerId,
         title: payload.title,
+        reasoningEffort: payload.reasoningEffort,
       });
+    case "chat.effort":
     case "chat.history":
     case "chat.queue":
     case "chat.goal":

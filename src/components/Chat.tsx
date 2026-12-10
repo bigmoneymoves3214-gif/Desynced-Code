@@ -2,6 +2,7 @@ import { ChatHistory } from "./ChatHistory";
 import { commands, ControlsPanel } from "./ChatCommands";
 import { remote } from "../lib/dispatch";
 import { ContextMeter, contextUsage } from "./ContextMeter";
+import { EffortPicker } from "./EffortPicker";
 import { Choice } from "./Choice";
 import { ProviderIcon } from "./ProviderIcon";
 import { SkillPicker } from "./SkillPicker";
@@ -63,6 +64,8 @@ export function Chat({
   chooseExecutionTarget,
   providerId,
   chooseProvider,
+  reasoningEffort,
+  chooseEffort,
   choosePermission,
   enabledSkills,
   chooseSkills,
@@ -96,6 +99,8 @@ export function Chat({
   chooseExecutionTarget?: (id: string) => void;
   providerId: string;
   chooseProvider: (id: string) => void;
+  reasoningEffort?: string | null;
+  chooseEffort: (value: string) => Promise<void>;
   choosePermission: (mode: string) => Promise<void>;
   enabledSkills: string[];
   chooseSkills: (ids: string[]) => Promise<void>;
@@ -126,6 +131,7 @@ export function Chat({
     [attachments, setAttachments] = useState<Attachment[]>([]),
     [attaching, setAttaching] = useState(0),
     [sending, setSending] = useState(false),
+    [effortBusy, setEffortBusy] = useState(false),
     [permissionBusy, setPermissionBusy] = useState(false),
     [skillBusy, setSkillBusy] = useState(false),
     [showTerminal, setShowTerminal] = useState(false);
@@ -227,7 +233,14 @@ export function Chat({
     input.current?.focus();
   }
   const submit = async () => {
-    if (!draft.trim() || attaching || sending || permissionBusy || skillBusy)
+    if (
+      !draft.trim() ||
+      attaching ||
+      sending ||
+      effortBusy ||
+      permissionBusy ||
+      skillBusy
+    )
       return;
     setSending(true);
     try {
@@ -819,7 +832,9 @@ export function Chat({
                 </span>
                 <Choice
                   aria-label="Model provider"
-                  disabled={active || (remote && !!session)}
+                  disabled={
+                    active || sending || effortBusy || (remote && !!session)
+                  }
                   value={session?.providerId || providerId}
                   onValueChange={(value) => {
                     if (value === "__configure") settings();
@@ -840,6 +855,24 @@ export function Chat({
                 </Choice>
                 <ChevronDown size={12} />
               </div>
+              {provider && (
+                <EffortPicker
+                  provider={provider.config}
+                  model={currentAuthor.model}
+                  value={reasoningEffort}
+                  disabled={active || sending || effortBusy}
+                  change={async (value) => {
+                    setEffortBusy(true);
+                    try {
+                      await chooseEffort(value);
+                    } catch (error) {
+                      notify(String(error), true);
+                    } finally {
+                      setEffortBusy(false);
+                    }
+                  }}
+                />
+              )}
             </div>
             <div>
               <div
@@ -897,6 +930,7 @@ export function Chat({
                     !draft.trim() ||
                     !!attaching ||
                     sending ||
+                    effortBusy ||
                     permissionBusy ||
                     skillBusy ||
                     (remote && (!project || !provider))

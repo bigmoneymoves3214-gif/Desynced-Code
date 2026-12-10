@@ -27,6 +27,7 @@ pub trait ModelProvider: Send + Sync {
 pub struct HttpProvider {
     pub config: ProviderConfig,
     pub key: String,
+    pub reasoning_effort: Option<String>,
     client: reqwest::Client,
 }
 impl HttpProvider {
@@ -35,6 +36,7 @@ impl HttpProvider {
         Ok(Self {
             config,
             key,
+            reasoning_effort: None,
             client: reqwest::Client::builder()
                 .connect_timeout(std::time::Duration::from_secs(20))
                 .read_timeout(std::time::Duration::from_secs(300))
@@ -485,6 +487,7 @@ impl ModelProvider for HttpProvider {
             _ => format!("{base}/chat/completions"),
         };
         let mut body = request_body(c, messages, tools);
+        crate::reasoning::apply(&mut body, c, self.reasoning_effort.as_deref())?;
         let mut recovered_legacy = false;
         let mut attempt = 0;
         let response = loop {

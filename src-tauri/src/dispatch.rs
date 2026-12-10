@@ -263,6 +263,7 @@ impl Dispatch {
             .route("/api/chats/{id}/prompt", post(prompt))
             .route("/api/chats/{id}/stop", post(stop))
             .route("/api/chats/{id}/queue", post(queue_action))
+            .route("/api/chats/{id}/effort", post(set_effort))
             .route("/api/chats/{id}/goal", post(goal_action))
             .route("/api/chats/{id}/history", post(history_action))
             .route("/api/chats/{id}/link", post(link_preview))
@@ -448,7 +449,7 @@ async fn state(State(d): State<Arc<Dispatch>>) -> Response {
             .store
             .list::<ProviderConfig>("provider")?
             .iter()
-            .map(|p| json!({"id":p.id,"name":p.name,"kind":p.kind,"model":p.model,"contextWindow":p.capabilities.context_window}))
+            .map(|p| json!({"id":p.id,"name":p.name,"kind":p.kind,"model":p.model,"contextWindow":p.capabilities.context_window,"reasoning":p.capabilities.reasoning,"tools":p.capabilities.tools}))
             .collect::<Vec<_>>();
         Ok(
             json!({"mcp":d.engine.store.list::<crate::mcp::ServerConfig>("mcp")?.iter().map(|s|json!({"id":s.id,"name":s.name,"connected":connected.contains(&s.id)})).collect::<Vec<_>>(),"projects":projects,"providers":providers,"sessions":d.engine.store.list::<Session>("session")?,"permissionMode":d.engine.store.get::<String>("setting","permissionMode").unwrap_or("ask".into())}),
@@ -466,6 +467,11 @@ async fn create_chat(State(d): State<Arc<Dispatch>>, Json(body): Json<Value>) ->
             body["providerId"].as_str().ok_or("Choose a provider")?,
         )?;
         let s = Session {
+            reasoning_effort: crate::reasoning::selection(
+                &provider,
+                &provider.model,
+                &body["reasoningEffort"],
+            )?,
             id: id(),
             project_id: project.id,
             title: body["title"]
@@ -528,6 +534,21 @@ async fn chat(State(d): State<Arc<Dispatch>>, Path(id): Path<String>) -> Respons
         )
     })())
 }
+async fn set_effort(
+    State(d): State<Arc<Dispatch>>,
+    Path(id): Path<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    result(
+        d.engine
+            .set_effort(&id, &body["reasoningEffort"])
+            .map(|session| {
+                emit(&d.upstream, &id, "dispatchChanged", json!(true));
+                json!(session)
+            }),
+    )
+}
+
 async fn prompt(
     State(d): State<Arc<Dispatch>>,
     Path(id): Path<String>,
@@ -878,7 +899,7 @@ mod tests {
             name: "Configured model".into(),
             kind: "openai".into(),
             endpoint: "https://api.openai.com/v1".into(),
-            model: "test-model".into(),
+            model: "o3-mini".into(),
             capabilities: Capabilities::default(),
             input_price: None,
             output_price: None,
@@ -902,12 +923,33 @@ mod tests {
             .post(format!("{url}/api/chats"))
             .header("Cookie", &cookie)
             .header("Origin", &url)
-            .json(&json!({"projectId":"p","providerId":"provider"}))
+            .json(&json!({"projectId":"p","providerId":"provider","reasoningEffort":"low"}))
             .send()
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         let session: Session = response.json().await.unwrap();
+        assert_eq!(session.reasoning_effort.as_deref(), Some("low"));
+        for (level, valid) in [("max", false), ("high", true), ("default", true)] {
+            let reply = client
+                .post(format!("{url}/api/chats/{}/effort", session.id))
+                .header("Cookie", &cookie)
+                .header("Origin", &url)
+                .json(&json!({"reasoningEffort":level}))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(reply.status().is_success(), valid);
+            let saved: Session = store.get("session", &session.id).unwrap();
+            assert_eq!(
+                saved.reasoning_effort.as_deref(),
+                match level {
+                    "high" => Some("high"),
+                    "default" => None,
+                    _ => Some("low"),
+                }
+            );
+        }
         for i in 0..75 {
             let mut message = Message::new(&session.id, "user", format!("phone message {i}"));
             message.usage.input_tokens = i;

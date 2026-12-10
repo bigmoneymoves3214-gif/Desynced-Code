@@ -422,31 +422,37 @@ export function Settings({ data, refresh, notify }: Props) {
                     "structuredOutput",
                     "reasoning",
                   ] as const
-                ).map((key) => (
-                  <label key={key}>
-                    <input
-                      type="checkbox"
-                      checked={editing.capabilities[key]}
-                      onChange={(e) =>
-                        setEditing({
-                          ...editing,
-                          capabilities: {
-                            ...editing.capabilities,
-                            [key]: e.target.checked,
-                          },
-                        })
-                      }
-                    />
-                    {
+                )
+                  .filter(
+                    (key) =>
+                      key !== "reasoning" ||
+                      ["custom", "openrouter"].includes(editing.kind),
+                  )
+                  .map((key) => (
+                    <label key={key}>
+                      <input
+                        type="checkbox"
+                        checked={editing.capabilities[key]}
+                        onChange={(e) =>
+                          setEditing({
+                            ...editing,
+                            capabilities: {
+                              ...editing.capabilities,
+                              [key]: e.target.checked,
+                            },
+                          })
+                        }
+                      />
                       {
-                        tools: "Tool calling",
-                        streaming: "Streaming",
-                        structuredOutput: "Structured output",
-                        reasoning: "Reasoning",
-                      }[key]
-                    }
-                  </label>
-                ))}
+                        {
+                          tools: "Tool calling",
+                          streaming: "Streaming",
+                          structuredOutput: "Structured output",
+                          reasoning: "Supports adjustable reasoning effort",
+                        }[key]
+                      }
+                    </label>
+                  ))}
               </div>
               <div className="form-grid">
                 <label>

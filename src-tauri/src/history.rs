@@ -252,6 +252,7 @@ mod tests {
         let store = Arc::new(Store::open(&dir.path().join("db.sqlite")).unwrap());
         let engine = Engine::new(store.clone());
         let session = Session {
+            reasoning_effort: None,
             id: "s".into(),
             title: "Original".into(),
             project_id: "p".into(),

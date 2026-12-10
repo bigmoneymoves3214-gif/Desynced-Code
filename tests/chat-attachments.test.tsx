@@ -34,6 +34,7 @@ it("reports pending and loaded attachments so navigation guards can preserve the
     chooseProject: vi.fn(),
     providerId: "",
     chooseProvider: vi.fn(),
+    chooseEffort: vi.fn(async () => {}),
     choosePermission: vi.fn(async () => {}),
     enabledSkills: [],
     chooseSkills: vi.fn(async () => {}),

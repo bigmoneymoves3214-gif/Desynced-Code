@@ -12,6 +12,33 @@ const server = http.createServer(async (req, res) => {
     gemini = req.url.includes("/models/"),
     anthropic = req.url.endsWith("/messages"),
     truncated = req.url.includes("/truncated/");
+  if (req.url.includes("/inspect-effort/")) {
+    const settings = Object.fromEntries(
+      [
+        "thinking",
+        "reasoning_effort",
+        "reasoning",
+        "output_config",
+        "generationConfig",
+        "max_tokens",
+        "max_completion_tokens",
+      ]
+        .filter((key) => key in body)
+        .map((key) => [key, body[key]]),
+    );
+    const text = JSON.stringify(settings);
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(
+      JSON.stringify(
+        gemini
+          ? { candidates: [{ content: { parts: [{ text }] } }] }
+          : anthropic
+            ? { content: [{ type: "text", text }] }
+            : { choices: [{ message: { content: text } }] },
+      ),
+    );
+    return;
+  }
   if (req.url.includes("/continuation/")) {
     const prior = body.messages.find((m) => m.role === "assistant");
     if (prior && prior.reasoning_content !== "fixture-opaque-state") {

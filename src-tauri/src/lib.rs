@@ -18,6 +18,7 @@ pub mod mcp_discovery;
 mod mini;
 pub mod permissions;
 pub mod providers;
+mod reasoning;
 pub mod research;
 pub mod skills;
 pub mod store;

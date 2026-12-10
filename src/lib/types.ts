@@ -20,6 +20,7 @@ export interface Session {
   title: string;
   providerId: string;
   model: string;
+  reasoningEffort?: string | null;
   status: string;
   createdAt: number;
   executionTarget?: string | null;

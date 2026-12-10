@@ -44,15 +44,18 @@ impl Engine {
             vm_leases: Mutex::new(HashMap::new()),
         }
     }
-    fn provider(&self, config: &ProviderConfig) -> Result<Arc<dyn ModelProvider>> {
+    fn provider(
+        &self,
+        config: &ProviderConfig,
+        effort: Option<String>,
+    ) -> Result<Arc<dyn ModelProvider>> {
         #[cfg(test)]
         if let Some(mock) = &self.test_provider {
             return Ok(mock.clone());
         }
-        Ok(Arc::new(HttpProvider::new(
-            config.clone(),
-            credentials::get(&config.id)?,
-        )?))
+        let mut provider = HttpProvider::new(config.clone(), credentials::get(&config.id)?)?;
+        provider.reasoning_effort = effort;
+        Ok(Arc::new(provider))
     }
     pub fn cancel(&self, session: &str) -> Result<()> {
         let active = self.active.lock().map_err(|e| e.to_string())?;
@@ -126,7 +129,11 @@ impl Engine {
             return Err("Choose a model in Settings".into());
         }
         validate_computer_model(&session, &config)?;
-        let provider = self.provider(&config)?;
+        let effort = session
+            .reasoning_effort
+            .clone()
+            .filter(|level| crate::reasoning::supported(&config, &config.model, level));
+        let provider = self.provider(&config, effort)?;
         let root = PathBuf::from(&project.path)
             .canonicalize()
             .map_err(|_| "Project directory is unavailable")?;
@@ -790,6 +797,7 @@ mod tests {
         let store = Arc::new(Store::open(&d.path().join("test.db")).unwrap());
         store.put("setting", "permissionMode", &"bypass").unwrap();
         let s = Session {
+            reasoning_effort: None,
             id: "s".into(),
             project_id: "p".into(),
             title: "Bypass test".into(),
@@ -874,6 +882,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let store = Arc::new(Store::open(&d.path().join("test.db")).unwrap());
         let s = Session {
+            reasoning_effort: None,
             id: "s".into(),
             project_id: "p".into(),
             title: "Denial".into(),
@@ -968,6 +977,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let store = Arc::new(Store::open(&d.path().join("test.db")).unwrap());
         let session = Session {
+            reasoning_effort: None,
             id: "s".into(),
             project_id: "p".into(),
             title: "Task".into(),

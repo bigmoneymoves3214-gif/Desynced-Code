@@ -1500,6 +1500,7 @@ fn import_roots(
         return Err("No supported visible user/assistant messages were found".into());
     }
     let session = Session {
+        reasoning_effort: None,
         id: crate::types::id(),
         project_id: project_id.into(),
         title: cached.chat.title.clone(),
