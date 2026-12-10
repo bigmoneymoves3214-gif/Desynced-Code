@@ -6,8 +6,8 @@ import CRC32 from 'crc-32';
 import { openPromise } from 'yauzl';
 
 const MAX_ENTRIES = 2048;
-const MAX_EXPANDED = 128 * 1024 * 1024;
-const MAX_FILE = 64 * 1024 * 1024;
+const MAX_EXPANDED = 1024 * 1024 * 1024;
+const MAX_FILE = 512 * 1024 * 1024;
 const PAGE = 40;
 const CHUNK = 16 * 1024;
 const UUID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
@@ -76,7 +76,7 @@ async function unpack(source: string, destination: string): Promise<Member[]> {
         (folder && entry.uncompressedSize)
       ) {
         throw Error(
-          'ZIP exceeds the 64 MiB per-file or 128 MiB total extraction limit, or has invalid directory data.',
+          'ZIP exceeds the 512 MiB per-file or 1 GiB total extraction limit, or has invalid directory data.',
         );
       }
       const target = path.join(destination, ...parts);

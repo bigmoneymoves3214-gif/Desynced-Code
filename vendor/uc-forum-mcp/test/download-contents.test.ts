@@ -93,7 +93,7 @@ test('MCP saves downloads, unpacks ZIPs, lists and reads their files after recon
   const oversized = Buffer.from(projectZip);
   const centralHeader = projectZip.indexOf(Buffer.from([0x50, 0x4b, 1, 2]));
   badCrc.writeUInt32LE(0, centralHeader + 16);
-  oversized.writeUInt32LE(65 * 1024 * 1024, centralHeader + 24);
+  oversized.writeUInt32LE(513 * 1024 * 1024, centralHeader + 24);
   for (const fixture of [linkedZip, Buffer.from('damaged'), badCrc, oversized]) {
     bytes = fixture;
     const invalid = await download('invalid.zip');

@@ -309,16 +309,16 @@ export function registerTools(server: McpServer, client: UcClient, cfg: Config):
   server.registerTool(
     'uc_download',
     {
-      title: 'Download an UnknownCheats attachment',
+      title: 'Download an UnknownCheats file',
       description:
         'Downloads an attachment or downloads.php file to the local download directory and returns its path, size, hashes and safety warnings. Most attachments need a logged-in session. ZIP attachments are unpacked automatically. Use uc_read_download to list or read the saved files.',
       inputSchema: {
         target: z
           .string()
           .min(1)
-          .describe('Attachment URL (unknowncheats.me/forum/attachments/...), attachment:<id>, file:<downloads id>, or a downloads.php file id.'),
+          .describe('Thread attachment URL or attachment:<id>; Downloads-section listing/button URL or file:<id> (recommended). Bare numeric IDs refer to Downloads files, not thread attachments. Signed button links are refreshed automatically.'),
         filename: z.string().optional().describe('Optional filename override (sanitised).'),
-        max_mb: z.number().min(1).max(4096).optional().describe('Maximum size in MB for this download (cannot exceed the server limit).'),
+        max_mb: z.number().min(1).max(4096).optional().describe(`Optional lower size limit in MiB. Omit to use the server cap of ${Math.round(cfg.maxDownloadBytes / 1024 / 1024)} MiB; do not set an arbitrary small cap for large ZIPs.`),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },

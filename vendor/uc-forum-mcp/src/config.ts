@@ -100,7 +100,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     userAgent: envString(env, 'UC_USER_AGENT') ?? DEFAULT_USER_AGENT,
     requestDelayMs: envNumber(env, 'UC_REQUEST_DELAY_MS', 1200, 0, 60_000),
     cacheTtlMs: envNumber(env, 'UC_CACHE_TTL_S', 600, 0, 86_400) * 1000,
-    maxDownloadBytes: envNumber(env, 'UC_MAX_DOWNLOAD_MB', 64, 1, 4096) * 1024 * 1024,
+    maxDownloadBytes: envNumber(env, 'UC_MAX_DOWNLOAD_MB', 512, 1, 4096) * 1024 * 1024,
     navTimeoutMs: envNumber(env, 'UC_NAV_TIMEOUT_MS', 45_000, 5_000, 180_000),
     challengeWaitMs: envNumber(env, 'UC_CHALLENGE_WAIT_MS', 60_000, 0, 300_000),
     loginTimeoutMs: envNumber(env, 'UC_LOGIN_TIMEOUT_S', 300, 30, 1800) * 1000,

@@ -264,6 +264,8 @@ impl McpManager {
                 .unwrap_or(300)
                 .clamp(30, 1800)
                 + 15
+        } else if parts.0 == "uc-forum" && parts.1 == "uc_download" {
+            660
         } else {
             120
         };

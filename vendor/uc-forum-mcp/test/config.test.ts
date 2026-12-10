@@ -10,7 +10,7 @@ test('uses sensible defaults', () => {
   assert.equal(cfg.downloadDir, path.join(os.homedir(), '.uc-mcp', 'downloads'));
   assert.equal(cfg.browserMode, 'auto');
   assert.equal(cfg.headless, true);
-  assert.equal(cfg.maxDownloadBytes, 64 * 1024 * 1024);
+  assert.equal(cfg.maxDownloadBytes, 512 * 1024 * 1024);
   assert.equal(cfg.requestDelayMs, 1200);
   assert.equal(cfg.cacheTtlMs, 600_000);
 });

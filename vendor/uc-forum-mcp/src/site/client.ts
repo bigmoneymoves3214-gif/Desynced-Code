@@ -1,9 +1,10 @@
 import { createReadStream } from 'node:fs';
 import { indexDownload, portablePath, type Contents } from './download-contents.js';
-import { RegularChrome, isAttachmentURL } from '../net/regular-chrome.js';
+import { load } from 'cheerio';
+import { RegularChrome, isAttachmentURL, isDownloadListing } from '../net/regular-chrome.js';
 import {detectLogin} from '../net/login.js';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, open, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Config } from '../config.js';
 import {
@@ -739,12 +740,22 @@ export class UcClient {
     try {
       const original = path.join(directory, 'original');
       await mkdir(original, { mode: 0o700 });
-      const destination = path.join(original, filename);
+      let destination = path.join(original, filename);
       const result = await this.fetchAttachment(target.url, destination, maxBytes);
       const { detectedType } = result;
+      if (!options.filename && detectedType === 'ZIP archive' && filename.endsWith('.bin')) {
+        filename = filename.slice(0, -4) + '.zip';
+        const renamed = path.join(original, filename);
+        await rename(destination, renamed);
+        destination = renamed;
+      }
       const contents = await indexDownload(directory, filename, result.bytes,
         detectedType === 'ZIP archive' || filename.toLowerCase().endsWith('.zip'));
-      return { ...result, path: destination, filename, sourceUrl: target.url, downloadId, contents };
+      const source = new URL(target.url);
+      if (source.pathname === '/forum/downloads.php') {
+        source.search = new URLSearchParams({ do: 'file', id: source.searchParams.get('id')! }).toString();
+      }
+      return { ...result, path: destination, filename, sourceUrl: source.href, downloadId, contents };
     } catch (error) {
       await rm(directory, { recursive: true, force: true });
       throw error;
@@ -819,7 +830,7 @@ export class UcClient {
     } else if (/^\d+$/.test(trimmed)) {
       url = `${FORUM_BASE}downloads.php?do=file&id=${trimmed}`;
     } else {
-      url = assertUcUrl(trimmed).toString();
+      url = normalizedDownloadUrl(trimmed).toString();
     }
     const parsed = new URL(url);
     const isAttachment = parsed.pathname.startsWith('/forum/attachments/') || parsed.pathname === '/forum/attachment.php';
@@ -830,16 +841,23 @@ export class UcClient {
       );
     }
 
-    if (isDownloads && !isAttachmentURL(parsed)) {
-      const page = await this.getPage(url, { cache: false });
-      const fileLink = extractDownloadLink(page.html, page.url);
+    if (isDownloads) {
+      if (!isDownloadListing(parsed) && !isAttachmentURL(parsed)) {
+        throw new UcError('Unsupported Downloads URL. Use file:<id> or downloads.php?do=file&id=<id>.');
+      }
+      // Action hashes expire and belong to a browser session. Resolve a fresh
+      // button in that session, including for pasted Download-button URLs.
+      const id = parsed.searchParams.get('id')!;
+      const listing = `${FORUM_BASE}downloads.php?do=file&id=${id}`;
+      const page = await this.getPage(listing, { cache: false });
+      const fileLink = extractDownloadLink(page.html, page.url, id);
       if (!fileLink) {
-        throw new LoginRequiredError(
-          'This downloads.php page does not expose a file link for this session.',
-          'Sign in with `node dist/index.js login` (some downloads also need a higher account level).',
+        throw new UcError(
+          'The file page did not expose a supported Download button for this file.',
+          'Check the listing in your regular Chrome: the file may be unavailable, awaiting approval, or restricted to your account. This is not automatically a sign-in problem.',
         );
       }
-      return { url: fileLink, filename: filenameFromAttachmentUrl(fileLink) };
+      return { url: fileLink, filename: `download-${id}.bin` };
     }
     return { url, filename: filenameFromAttachmentUrl(url) ?? 'attachment.bin' };
   }
@@ -881,18 +899,24 @@ export class UcClient {
   }
 }
 
-function extractDownloadLink(html: string, base: string): string | undefined {
-  const patterns = [
-    /href="([^"]*downloads\.php\?[^"]*(?:act=down|do=down|download)[^"]*)"/i,
-    /href="([^"]*attachment\.php\?attachmentid=\d+[^"]*)"/i,
-    /href="([^"]*\/attachments\/[^"]+)"/i,
-  ];
-  for (const pattern of patterns) {
-    const match = pattern.exec(html);
-    if (match?.[1]) {
-      const decoded = match[1].replace(/&amp;/g, '&');
-      return assertUcUrl(new URL(decoded, base).href).href;
-    }
+function normalizedDownloadUrl(input: string): URL {
+  const url = assertUcUrl(input);
+  if (url.username || url.password || url.port) throw new UcError('Download URLs cannot contain credentials or custom ports.');
+  url.hostname = new URL(FORUM_ORIGIN).hostname;
+  url.hash = '';
+  return url;
+}
+
+export function extractDownloadLink(html: string, base: string, fileId: string): string | undefined {
+  const $ = load(html);
+  for (const anchor of $('a[href]').toArray()) {
+    try {
+      const url = normalizedDownloadUrl(new URL($(anchor).attr('href')!, base).href);
+      if (isAttachmentURL(url) && url.pathname === '/forum/downloads.php' &&
+          url.searchParams.get('id') === fileId) {
+        return url.href;
+      }
+    } catch { /* Ignore unrelated or unsupported links on the file page. */ }
   }
   return undefined;
 }

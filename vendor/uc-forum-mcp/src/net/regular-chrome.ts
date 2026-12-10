@@ -27,7 +27,7 @@ const readParams = new Set([
   'daysprune',
 ]);
 
-function isDownloadListing(url: URL) {
+export function isDownloadListing(url: URL) {
   return (
     url.pathname === '/forum/downloads.php' &&
     url.searchParams.get('do') === 'file' &&
@@ -48,18 +48,16 @@ export function isAttachmentURL(url: URL) {
       )
     );
   }
+  const action = url.searchParams.get('act');
+  const operation = url.searchParams.get('do');
   return (
     url.pathname === '/forum/downloads.php' &&
     /^\d+$/.test(url.searchParams.get('id') || '') &&
     [...url.searchParams.keys()].every((key) =>
-      ['id', 'act', 'do'].includes(key),
+      ['id', 'act', 'do', 'actionhash', 's'].includes(key) && url.searchParams.getAll(key).length === 1,
     ) &&
-    url.searchParams.getAll('act').length +
-      url.searchParams.getAll('do').length ===
-      1 &&
-    ['down', 'download'].includes(
-      url.searchParams.get('act') || url.searchParams.get('do') || '',
-    )
+    ((action === 'down' && (operation === null || operation === 'file')) ||
+      (action === null && (operation === 'down' || operation === 'download')))
   );
 }
 
@@ -321,7 +319,7 @@ export class RegularChrome {
 
   download(url: string, destination: string, maxBytes: number) {
     if (!isAttachmentURL(new URL(url)))
-      throw Error('Expected a forum attachment URL.');
+      throw Error('Expected an UnknownCheats attachment or Downloads-section download link.');
     return this.queued(async () => {
       if (new URL(this.page.url()).origin !== new URL(FORUM_BASE).origin) {
         await this.page.goto(HOME, { waitUntil: 'domcontentloaded' });
@@ -333,7 +331,7 @@ export class RegularChrome {
           const response = await fetch(url, {
             mode: 'same-origin',
             credentials: 'same-origin',
-            signal: AbortSignal.timeout(90000),
+            signal: AbortSignal.timeout(600000),
           });
           if (
             response.status !== 200 ||
@@ -349,7 +347,7 @@ export class RegularChrome {
           }
           if (Number(response.headers.get('content-length')) > maxBytes) {
             await response.body.cancel();
-            throw Error('Attachment exceeds the configured download limit.');
+            throw Error(`File exceeds the configured download limit of ${Math.round(maxBytes / 1024 / 1024)} MiB.`);
           }
           return response.body.getReader({ mode: 'byob' });
         },
@@ -376,7 +374,7 @@ export class RegularChrome {
               bytes += chunk.length;
               if (bytes > maxBytes)
                 throw Error(
-                  'Attachment exceeds the configured download limit.',
+                  `File exceeds the configured download limit of ${Math.round(maxBytes / 1024 / 1024)} MiB.`,
                 );
               yield chunk;
             }

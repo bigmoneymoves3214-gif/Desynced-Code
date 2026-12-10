@@ -54,20 +54,23 @@ test(
     const other = await context.newPage();
     let state = 'member';
     let connectionCount = 0;
+    let listingReads = 0;
+    let signedDownloads = 0;
     await context.route('**/*', (route) => {
       const url = new URL(route.request().url());
       if (url.hostname !== 'www.unknowncheats.me') return route.abort();
       if (url.pathname === '/forum/downloads.php') {
+        if (url.searchParams.get('act') === 'down') {
+          assert.equal(url.searchParams.get('do'), 'file');
+          assert.equal(url.searchParams.get('actionhash'), `fixture-${listingReads}`);
+          signedDownloads++;
+          return route.fulfill({ contentType: 'application/zip', body: projectZip });
+        }
         if (url.searchParams.get('do') === 'file') {
+          listingReads++;
           return route.fulfill({
             contentType: 'text/html',
-            body: '<a href="downloads.php?act=down&amp;id=77">Download</a>',
-          });
-        }
-        if (url.searchParams.get('act') === 'down') {
-          return route.fulfill({
-            contentType: 'application/zip',
-            body: projectZip,
+            body: `<a href='downloads.php?do=file&amp;id=77&amp;act=down&amp;actionhash=fixture-${listingReads}'>Download</a>`,
           });
         }
       }
@@ -168,6 +171,20 @@ test(
     assert.doesNotMatch(report, /cookies|headless|separate profile/i);
     const attachment = await client.download('file:77');
     assert.equal(attachment.via, 'browser');
+    assert.equal(attachment.sourceUrl, 'https://www.unknowncheats.me/forum/downloads.php?do=file&id=77');
+    assert.equal(signedDownloads, 1);
+    for (const target of [
+      '77', 'https://unknowncheats.me/forum/downloads.php?do=file&id=77',
+      'https://www.unknowncheats.me/forum/downloads.php?do=file&id=77&act=down&actionhash=expired-fixture',
+    ]) {
+      const result = await rpc.callTool({ name: 'uc_download', arguments: { target } });
+      assert.equal(result.isError, undefined, JSON.stringify(result.content));
+      const report = JSON.stringify(result.content);
+      assert.match(report, /Extracted 3 files/);
+      assert.doesNotMatch(report, /actionhash|expired-fixture/);
+    }
+    assert.equal(signedDownloads, 4);
+    assert.equal(listingReads, 4, 'every download resolves a fresh session-bound hash');
     assert.equal(attachment.contents.files.length, 3);
     assert.match(
       await readDownload(

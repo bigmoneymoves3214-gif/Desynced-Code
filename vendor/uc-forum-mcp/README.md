@@ -138,14 +138,16 @@ The index lives in `~/.uc-mcp/index/threads.jsonl`.
 
 ## Downloads
 
+Both thread attachments and Downloads-section files are supported. Use `file:53884` or the listing URL for Downloads files, and `attachment:<id>` for thread attachments. Download buttons using `do=file&act=down&actionhash=…` are supported; a fresh link is resolved in the current Chrome session so expired pasted hashes are not reused.
+
 - Files go to `~/.uc-mcp/downloads/` (override with `UC_MCP_DOWNLOAD_DIR`), mode `0600`, written to a `.part`
   file and renamed only when complete.
 - Only `unknowncheats.me` HTTPS attachments/`downloads.php` links are allowed, redirects are re-validated.
-- Size is capped (`UC_MAX_DOWNLOAD_MB`, default 64). Content is sniffed and classified; executables and scripts
+- Size is capped (`UC_MAX_DOWNLOAD_MB`, default 512). Content is sniffed and classified; executables and scripts
   are flagged as dangerous.
 - `sha256` and `md5` are returned for every file. With `VIRUSTOTAL_API_KEY`, the SHA-256 is looked up and the
   detection counts are included.
-- ZIPs are unpacked in their own download directory. Entries are size-limited and links are rejected. Nested archives are saved intact. Files are never executed.
+- ZIPs are unpacked in their own download directory. Up to 2,048 entries, 512 MiB per file and 1 GiB total are extracted; links are rejected. Nested archives are saved intact. Files are never executed.
 
 Attachments usually require a login. If you get a 403 or a login wall, run `node dist/index.js login` again.
 
@@ -168,7 +170,7 @@ All settings are optional environment variables:
 | `UC_CDP_URL` | - | Attach to a Chrome you already started with `--remote-debugging-port` (best Cloudflare success). |
 | `UC_USER_AGENT` | Chrome 131 (macOS) | UA for plain HTTP. When a browser is launched or attached, its real UA replaces this so cookies stay valid. |
 | `UC_REQUEST_DELAY_MS` | `1200` | Minimum gap between forum requests (+ jitter). |
-| `UC_MAX_DOWNLOAD_MB` | `64` | Hard download cap. |
+| `UC_MAX_DOWNLOAD_MB` | `512` | Hard download cap. |
 | `UC_CACHE_TTL_S` | `600` | HTML cache lifetime. |
 | `UC_NAV_TIMEOUT_MS` | `45000` | Browser navigation timeout. |
 | `UC_CHALLENGE_WAIT_MS` | `60000` | How long to wait for a Cloudflare check to clear. |

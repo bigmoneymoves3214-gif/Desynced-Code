@@ -10,11 +10,11 @@ The supplied implementation exposes ten tools: search, forums, thread listings, 
 
 ## Reading an attachment
 
-Ask Desynced to download the forum attachment and read a file inside it. For example, “Download the ZIP from this post and summarize its README.”
+Ask Desynced to download a thread attachment or Downloads-section ZIP and read a file inside it. Use `file:53884` or a `downloads.php?do=file&id=53884` URL for a Downloads file; `attachment:53884` is a different namespace. Signed Download-button URLs (`do=file&act=down&actionhash=…`) are supported, and the connector gets a fresh button from the listing in regular Chrome before each transfer. The default download cap is 512 MiB, with up to ten minutes for the transfer. For example, “Download the ZIP from this post and summarize its README.”
 
 `uc_download` saves the original, extracts ZIPs into a separate directory for that download and returns a download ID and the first page of filenames. `uc_read_download` uses that ID to list more entries or read a listed file as UTF-8 text or hexadecimal bytes. Saved IDs also work after restarting Desynced or signing out. The tool returns a continuation offset for longer results.
 
-Each ZIP can contain up to 2,048 entries, with a 64 MiB limit per file and 128 MiB across extracted files. Nested archives stay intact. Encrypted, damaged or unsupported archives keep their original download and report the extraction error. Files are handled as data.
+Each ZIP can contain up to 2,048 entries, with a 512 MiB limit per file and 1 GiB across extracted files. Nested archives stay intact. Encrypted, damaged or unsupported archives keep their original download and report the extraction error. Files are handled as data.
 
 ## Discovery
 
