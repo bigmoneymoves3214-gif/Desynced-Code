@@ -358,3 +358,19 @@ async fn steering_releases_approval_and_skips_remaining_unstarted_tools() {
     reply.send(answer("Understood")).unwrap();
     idle(&e).await;
 }
+
+#[tokio::test]
+async fn custom_and_repository_instructions_reach_the_model_on_existing_chats() {
+    let (dir, e, mut rx) = setup();
+    e.store.put("setting", "customInstructions", &"Global preference fixture").unwrap();
+    e.store.put("instructions", "p", &"Explicit project fixture").unwrap();
+    std::fs::write(dir.path().join("AGENTS.md"), "Repository guidance fixture").unwrap();
+    let sink: EventSink = Arc::new(|_| {});
+    e.start("s".into(), "Inspect the project".into(), sink).unwrap();
+    let (messages, _, reply) = request(&mut rx).await;
+    for text in ["Global preference fixture", "Explicit project fixture", "Repository guidance fixture"] {
+        assert!(messages[0].content.contains(text));
+    }
+    reply.send(answer("Done")).unwrap();
+    idle(&e).await;
+}

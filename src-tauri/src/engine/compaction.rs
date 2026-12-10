@@ -259,10 +259,7 @@ impl Engine {
         emit(&sink, sid, "status", json!({"status":"compacting"}));
         let mut result = async {
             let session: Session = self.store.get("session", sid)?;
-            let instructions: String = self
-                .store
-                .get("instructions", &session.project_id)
-                .unwrap_or_default();
+            let instructions = crate::project_context::prompt(&self.store, &session.project_id, &rt.root);
             let skill_bytes = crate::skills::entries()
                 .into_iter()
                 .filter(|(id, _)| session.enabled_skills.iter().any(|selected| selected == id))

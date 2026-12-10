@@ -1,3 +1,4 @@
+import { ProjectGuidance } from "./Instructions";
 import { UnknownCheatsIcon } from "./McpBrand";
 import { Choice } from "./Choice";
 import { useEffect, useState } from "react";
@@ -250,14 +251,16 @@ export function Projects({
                 Project instructions
                 <textarea
                   rows={6}
+                  maxLength={16000}
                   value={instructions}
                   onChange={(e) => setInstructions(e.target.value)}
                   placeholder="Build commands, coding conventions and project-specific guidance…"
                 />
               </label>
               <p className="fineprint">
-                Supplied as your instructions for new agent runs. Imported
-                repository text is treated as untrusted context.
+                Applied on the next run, including existing chats. These
+                override repository guidance and global defaults. AGENTS.md is
+                also loaded automatically.
               </p>
               <button
                 className="button primary"
@@ -267,6 +270,7 @@ export function Projects({
                 {busy === "instructions" ? <Busy /> : <Check size={14} />}Save
                 instructions
               </button>
+              <ProjectGuidance id={details.id} />
             </div>
           </div>
         </Modal>

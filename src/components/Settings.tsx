@@ -1,3 +1,4 @@
+import { GlobalInstructions } from "./Instructions";
 import { MiniSettings } from "./Mini";
 import { ProviderIcon } from "./ProviderIcon";
 import { WindowsVM } from "./WindowsVM";
@@ -70,6 +71,11 @@ export function Settings({ data, refresh, notify }: Props) {
         <div className="eyebrow">WORKSPACE SETTINGS</div>
         {[
           { id: "providers", name: "Model providers", icon: KeyRound },
+          {
+            id: "instructions",
+            name: "Custom instructions",
+            icon: SlidersHorizontal,
+          },
           { id: "permissions", name: "Permissions", icon: ShieldCheck },
           { id: "dispatch", name: "Dispatch", icon: Network },
           ...(data.hostPlatform === "windows"
@@ -90,6 +96,7 @@ export function Settings({ data, refresh, notify }: Props) {
         ))}
       </nav>
       <div className="settings-content">
+        {tab === "instructions" && <GlobalInstructions notify={notify} />}
         {tab === "dispatch" && <DispatchSettings notify={notify} />}
         {tab === "vm" && data.hostPlatform === "windows" && (
           <WindowsVM data={data} refresh={refresh} notify={notify} />

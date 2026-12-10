@@ -6,8 +6,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: validate-${{ github.ref }}
-  cancel-in-progress: true
+  group: validate-${{ github.ref }}-${{ github.event_name == 'pull_request' && 'pr' || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   validate:
     timeout-minutes: 60
@@ -27,6 +27,9 @@ jobs:
         with:
           workspaces: src-tauri
           cache-on-failure: true
+      - name: Test release publication contract
+        if: runner.os == 'macOS'
+        run: python3 scripts/test-release.py
       - run: npm ci
       - run: npm run prepare:mcp
       - run: npm run typecheck --workspace uc-forum-mcp
@@ -52,6 +55,8 @@ jobs:
       - name: Check native desktop
         if: runner.os != 'Windows'
         run: cargo check --manifest-path src-tauri/Cargo.toml
+      - name: Set unique installer version
+        run: node scripts/set-release-version.mjs
       - name: Build Windows EXE and MSI installers
         if: runner.os == 'Windows'
         run: npm run desktop:build -- --bundles nsis,msi
@@ -79,3 +84,39 @@ jobs:
           path: artifacts/windows/
           if-no-files-found: error
           retention-days: 30
+
+      - name: Build Mac app and DMG
+        if: runner.os == 'macOS'
+        run: npm run desktop:build -- --bundles app,dmg
+      - name: Verify Mac disk image
+        if: runner.os == 'macOS'
+        run: hdiutil verify src-tauri/target/release/bundle/dmg/*.dmg
+      - name: Upload Mac installer
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Desynced-macos
+          path: src-tauri/target/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+          retention-days: 30
+  release:
+    name: Publish matching installers
+    needs: validate
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Desynced-windows-x64
+          path: release/windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: Desynced-macos
+          path: release/macos
+      - name: Publish verified build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/publish-release.sh
