@@ -346,30 +346,24 @@ impl Engine {
                 if let Some(goal) = active_goal {
                     instructions.push_str(&format!("\nPersistent user goal: {}. Continue until verified or blocked. With tools enabled use report_goal with the evidence or blocker.",goal["text"]));
                 }
+                let request_schemas: &[ToolSchema] = if config.capabilities.tools { &schemas } else { &[] };
                 let effective = self
-                    .auto_compact(config, &instructions, &schemas, &messages, rt)
+                    .auto_compact(config, &instructions, request_schemas, &messages, rt)
                     .await?;
                 let context = build_context(
                     &rt.session,
                     &instructions,
                     &effective,
-                    config.capabilities.context_window,
+                    config.capabilities.context_window.saturating_sub(schema_tokens(request_schemas)?),
                     config.capabilities.max_output,
                 )?;
-                if context.len() != effective.len() + 1 {
-                    return Err("Context is still too large after compaction. Reduce the latest request or tool output; earlier context was not silently discarded.".into());
-                }
                 let sid = rt.session.clone();
                 let sink = rt.sink.clone();
                 let delta: Delta =
                     Arc::new(move |text| emit(&sink, &sid, "delta", json!({"text":text})));
                 let request = provider.complete(
                     &context,
-                    if config.capabilities.tools {
-                        &schemas
-                    } else {
-                        &[]
-                    },
+                    request_schemas,
                     delta,
                     rt.cancel.clone(),
                 );
@@ -657,6 +651,50 @@ pub fn validate_computer_model(session: &Session, config: &ProviderConfig) -> Re
     }
     Ok(())
 }
+// Shared by compaction and the final request check. Count serialized JSON, not
+// just raw text: tool output can contain many escaped quotes and backslashes.
+fn context_bytes(messages: &[Message]) -> Result<u64> {
+    let mut measured = messages.to_vec();
+    let mut images = 0u64;
+    let mut remaining = 2;
+    for message in measured.iter_mut().rev() {
+        if !message.images.is_empty() && remaining > 0 {
+            images += message.images.len() as u64 * 12000;
+            remaining -= 1;
+        }
+        message.images.clear();
+    }
+    let state_bytes = messages
+        .iter()
+        .filter_map(|m| m.continuation.as_ref())
+        .map(|s| {
+            serde_json::to_vec(s)
+                .map(|v| v.len() as u64)
+                .map_err(|e| e.to_string())
+        })
+        .collect::<Result<Vec<_>>>()?
+        .into_iter()
+        .sum::<u64>();
+    let mut argument_overhead = 0u64;
+    for call in messages.iter().flat_map(|m| &m.tool_calls) {
+        let raw = serde_json::to_string(&call.arguments).map_err(|e| e.to_string())?;
+        let encoded = serde_json::to_vec(&raw).map_err(|e| e.to_string())?.len();
+        // OpenAI-compatible APIs encode tool arguments as a JSON string.
+        argument_overhead += encoded.saturating_sub(raw.len()) as u64 + 64;
+    }
+    Ok(serde_json::to_vec(&measured)
+        .map_err(|e| e.to_string())?
+        .len() as u64
+        + images
+        + state_bytes
+        + argument_overhead)
+}
+fn schema_tokens(schemas: &[ToolSchema]) -> Result<u64> {
+    Ok((serde_json::to_vec(schemas)
+        .map_err(|e| e.to_string())?
+        .len() as u64)
+        .div_ceil(3))
+}
 pub fn build_context(
     session: &str,
     system: &str,
@@ -665,10 +703,10 @@ pub fn build_context(
     output: u64,
 ) -> Result<Vec<Message>> {
     let budget = window.saturating_sub(output).saturating_sub(1500) * 3;
-    let sys = Message::new(session, "system", system.into());
-    let mut pruned = messages.to_vec();
+    let mut context = vec![Message::new(session, "system", system.into())];
+    context.extend_from_slice(messages);
     let mut remaining = 2;
-    for message in pruned.iter_mut().rev() {
+    for message in context.iter_mut().rev() {
         if !message.images.is_empty() {
             if remaining == 0 {
                 message.images.clear();
@@ -677,43 +715,13 @@ pub fn build_context(
             }
         }
     }
-    let messages = pruned.as_slice();
-    let mut start = 0;
-    loop {
-        let context = std::iter::once(sys.clone())
-            .chain(messages[start..].iter().cloned())
-            .collect::<Vec<_>>();
-        let mut measured = context.clone();
-        let mut image_cost = 0;
-        for message in &mut measured {
-            image_cost += message.images.len() as u64 * 12000;
-            message.images.clear();
-        }
-        let size = serde_json::to_vec(&measured)
-            .map_err(|e| e.to_string())?
-            .len() as u64
-            + image_cost
-            + context
-                .iter()
-                .filter_map(|m| m.continuation.as_ref())
-                .map(|s| s.len() as u64)
-                .sum::<u64>();
-        if size <= budget {
-            return Ok(context);
-        }
-        let next = messages
-            .iter()
-            .enumerate()
-            .skip(start + 1)
-            .find(|(_, m)| {
-                m.role == "user"
-                    && !m.observation
-                    && !m.content.starts_with("Verify the file changes")
-            })
-            .map(|(i, _)| i);
-        match next{Some(n)=>start=n,None=>return Err("The latest task exceeds the configured context budget. Start a new session or increase the documented model context window.".into())}
+    let bytes = context_bytes(&context)?;
+    if bytes > budget {
+        return Err(format!("The request needs about {} input tokens, but this model configuration leaves {} available after reserving output. Attach large text as a file or adjust the model's input/output settings. Chat history is preserved.",bytes.div_ceil(3),budget/3));
     }
+    Ok(context)
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1065,8 +1073,8 @@ mod tests {
             Message::new("s", "assistant", "old".into()),
             Message::new("s", "user", "latest task".into()),
         ];
-        let c = build_context("s", "system", &messages, 4000, 100).unwrap();
-        assert_eq!(c.len(), 2);
-        assert_eq!(c[1].content, "latest task");
+        assert!(build_context("s", "system", &messages, 4000, 100).is_err());
+        assert_eq!(messages.len(), 3); // Never silently discard earlier turns to fit.
+        assert_eq!(messages[2].content, "latest task");
     }
 }

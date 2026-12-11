@@ -374,3 +374,136 @@ async fn custom_and_repository_instructions_reach_the_model_on_existing_chats() 
     reply.send(answer("Done")).unwrap();
     idle(&e).await;
 }
+
+#[tokio::test]
+async fn escaped_tool_history_compacts_instead_of_failing_the_final_budget_check() {
+    let (_dir, e, mut rx) = setup();
+    let user = Message::new(
+        "s",
+        "user",
+        "Inspect the log and keep the unresolved issue.".into(),
+    );
+    let mut assistant = Message::new("s", "assistant", String::new());
+    assistant.tool_calls.push(ToolCall {
+        id: "read-log".into(),
+        name: "read_file".into(),
+        arguments: json!({"path":"log.txt"}),
+        provider_data: None,
+    });
+    let mut tool = Message::new(
+        "s",
+        "tool",
+        json!({"output":"\\\n".repeat(18000)}).to_string(),
+    );
+    tool.tool_call_id = Some("read-log".into());
+    let originals = vec![user, assistant, tool];
+    for m in &originals {
+        e.store.put("message", &m.id, m).unwrap();
+    }
+    // This is the gap that previously skipped compaction: raw text looks small
+    // while the serialized request is larger than the available input budget.
+    let raw: usize = originals
+        .iter()
+        .map(|m| m.content.len() + serde_json::to_string(&m.tool_calls).unwrap().len())
+        .sum();
+    assert!(raw < 100000);
+    assert!(context_bytes(&originals).unwrap() > 120000);
+    let mut config: ProviderConfig = e.store.get("provider", "test").unwrap();
+    config.capabilities.context_window = 64000;
+    config.capabilities.max_output = 24000;
+    e.store.put("provider", "test", &config).unwrap();
+    e.start(
+        "s".into(),
+        "Continue debugging; preserve my files.".into(),
+        Arc::new(|_| {}),
+    )
+    .unwrap();
+    let (summary_input, tools, reply) = request(&mut rx).await;
+    assert!(tools.is_empty());
+    assert!(summary_input[0].content.contains("checkpoint"));
+    reply.send(answer("Log inspected. The issue remains unresolved; inspect current files before changing anything.")).unwrap();
+    let mut completed = false;
+    for _ in 0..8 {
+        let (context, tools, reply) = request(&mut rx).await;
+        if tools.is_empty() {
+            assert!(context_bytes(&context).unwrap() <= (64000 - 2000) * 3);
+            reply.send(answer("Log inspected. The issue remains unresolved; inspect current files before changing anything.")).unwrap();
+        } else {
+            assert!(context
+                .iter()
+                .any(|m| m.content == "Continue debugging; preserve my files."));
+            assert!(context
+                .iter()
+                .any(|m| m.content.contains("issue remains unresolved")));
+            reply.send(answer("Ready to continue.")).unwrap();
+            completed = true;
+            break;
+        }
+    }
+    assert!(
+        completed,
+        "Summary chunks must converge to a normal agent request"
+    );
+    idle(&e).await;
+    assert_eq!(
+        e.store.get::<Session>("session", "s").unwrap().status,
+        "completed"
+    );
+    for original in originals {
+        assert_eq!(
+            e.store
+                .get::<Message>("message", &original.id)
+                .unwrap()
+                .content,
+            original.content
+        );
+    }
+}
+
+#[tokio::test]
+async fn compaction_retries_an_oversized_checkpoint_without_dropping_the_latest_task() {
+    let (_dir, e, mut rx) = setup();
+    let history = compaction_history(&e);
+    let mut config: ProviderConfig = e.store.get("provider", "test").unwrap();
+    config.capabilities.context_window = 24000;
+    config.capabilities.max_output = 12000;
+    e.store.put("provider", "test", &config).unwrap();
+    e.start(
+        "s".into(),
+        "Keep the current task verbatim.".into(),
+        Arc::new(|_| {}),
+    )
+    .unwrap();
+    let (_, tools, reply) = request(&mut rx).await;
+    assert!(tools.is_empty());
+    reply
+        .send(answer(&"oversized notes ".repeat(2500)))
+        .unwrap();
+    let (_, tools, reply) = request(&mut rx).await;
+    assert!(tools.is_empty());
+    reply
+        .send(answer(
+            "Earlier tasks retained; continue the latest request.",
+        ))
+        .unwrap();
+    let (context, tools, reply) = request(&mut rx).await;
+    assert!(!tools.is_empty());
+    assert!(context
+        .iter()
+        .any(|m| m.content == "Keep the current task verbatim."));
+    reply.send(answer("Done.")).unwrap();
+    idle(&e).await;
+    assert_eq!(
+        e.store.get::<Session>("session", "s").unwrap().status,
+        "completed"
+    );
+    for original in history {
+        assert_eq!(
+            e.store
+                .get::<Message>("message", &original.id)
+                .unwrap()
+                .content,
+            original.content
+        );
+    }
+}
