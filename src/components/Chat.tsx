@@ -203,7 +203,7 @@ export function Chat({
   useEffect(() => {
     setAttachments([]);
     setShowTerminal(false);
-  }, [session?.id]);
+  }, [session?.id, project?.id]);
   useEffect(() => {
     if (input.current) {
       input.current.style.height = "auto";
@@ -351,6 +351,7 @@ export function Chat({
       (directory ? folders : files).current?.click();
       return;
     }
+    const epoch = attachmentEpoch.current;
     try {
       const value = await open({
         directory,
@@ -472,8 +473,10 @@ export function Chat({
       }
       const prompt = draft + attachments.map(attachmentPrompt).join("");
       if (await send(prompt)) {
-        setDraft("");
-        setAttachments([]);
+        if (input.current?.value === draft) setDraft("");
+        setAttachments((current) =>
+          current.filter((item) => !attachments.includes(item)),
+        );
       }
     } finally {
       setSending(false);

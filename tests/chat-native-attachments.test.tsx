@@ -148,3 +148,22 @@ it("does not add a late import into a different chat", async () => {
   );
   expect(screen.queryByText("late")).not.toBeInTheDocument();
 });
+
+it("clears old project references when switching the workspace", async () => {
+  mocks.api.mockResolvedValue({
+    attachments: [{ name: "old", path: "old.txt" }],
+    warnings: [],
+  });
+  const view = setup();
+  await act(async () =>
+    mocks.drop?.({ payload: { type: "drop", paths: ["/project/old.txt"] } }),
+  );
+  expect(await screen.findByText("old")).toBeInTheDocument();
+  view.rerender(
+    <Chat
+      {...view.props}
+      project={{ id: "other", name: "Other", path: "/other", createdAt: 1 }}
+    />,
+  );
+  expect(screen.queryByText("old")).not.toBeInTheDocument();
+});
