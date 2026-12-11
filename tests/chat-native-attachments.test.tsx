@@ -14,7 +14,9 @@ const mocks = vi.hoisted(() => ({
   api: vi.fn(),
   drop: null as null | ((event: any) => void),
   unlisten: vi.fn(),
+  open: vi.fn(),
 }));
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open: mocks.open }));
 vi.mock("../src/lib/api", async (original) => ({
   ...(await original<any>()),
   native: true,
@@ -166,4 +168,28 @@ it("clears old project references when switching the workspace", async () => {
     />,
   );
   expect(screen.queryByText("old")).not.toBeInTheDocument();
+});
+
+it("ignores a file picker opened in a workspace that has since changed", async () => {
+  let finish!: (paths: string[]) => void;
+  mocks.open.mockReturnValue(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  mocks.api.mockResolvedValue({
+    attachments: [{ name: "late", path: "late.txt" }],
+    warnings: [],
+  });
+  const view = setup();
+  fireEvent.click(screen.getByRole("button", { name: "Attach files" }));
+  view.rerender(
+    <Chat
+      {...view.props}
+      project={{ id: "other", name: "Other", path: "/other", createdAt: 1 }}
+    />,
+  );
+  await act(async () => finish(["/external/late.txt"]));
+  expect(mocks.api).not.toHaveBeenCalled();
+  expect(screen.queryByText("late")).not.toBeInTheDocument();
 });

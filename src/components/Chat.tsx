@@ -16,7 +16,7 @@ import { EffortPicker } from "./EffortPicker";
 import { Choice } from "./Choice";
 import { ProviderIcon } from "./ProviderIcon";
 import { SkillPicker } from "./SkillPicker";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowUp,
   Shrink,
@@ -181,14 +181,18 @@ export function Chat({
     .map((e) => String(e.data.text || ""))
     .join("")
     .slice(-100000);
-  const context = contextUsage(
-    messages,
-    draft.length +
-      attachments.reduce(
-        (total, file) => total + attachmentPrompt(file).length,
-        0,
+  const context = useMemo(
+    () =>
+      contextUsage(
+        messages,
+        draft.length +
+          attachments.reduce(
+            (total, file) => total + attachmentPrompt(file).length,
+            0,
+          ),
+        controls?.compaction,
       ),
-    controls?.compaction,
+    [messages, draft.length, attachments, controls?.compaction],
   );
   const limit = provider?.config.capabilities.contextWindow;
   const followTail = useRef(true);
@@ -358,7 +362,8 @@ export function Chat({
         multiple: true,
         title: directory ? "Attach folders" : "Attach files",
       });
-      if (value) await importPaths(Array.isArray(value) ? value : [value]);
+      if (value && epoch === attachmentEpoch.current)
+        await importPaths(Array.isArray(value) ? value : [value]);
     } catch (e) {
       notify(String(e), true);
     }
@@ -482,19 +487,22 @@ export function Chat({
       setSending(false);
     }
   };
-  const toolResults = new Map<string, Record<string, unknown>>();
-  for (const message of messages.filter(
-    (m) => m.role === "tool" && m.toolCallId,
-  )) {
-    try {
-      toolResults.set(message.toolCallId!, {
-        result: JSON.parse(message.content),
-      });
-    } catch {}
-  }
-  for (const event of events.filter((e) => e.kind === "toolEnd")) {
-    toolResults.set(String(event.data.id), event.data);
-  }
+  const toolResults = useMemo(() => {
+    const results = new Map<string, Record<string, unknown>>();
+    for (const message of messages.filter(
+      (m) => m.role === "tool" && m.toolCallId,
+    )) {
+      try {
+        results.set(message.toolCallId!, {
+          result: JSON.parse(message.content),
+        });
+      } catch {}
+    }
+    for (const event of events.filter((e) => e.kind === "toolEnd")) {
+      results.set(String(event.data.id), event.data);
+    }
+    return results;
+  }, [messages, events]);
 
   return (
     <div

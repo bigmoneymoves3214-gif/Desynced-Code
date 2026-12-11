@@ -219,7 +219,7 @@ impl Dispatch {
                 .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
             || !matches!(
                 (folder, extension),
-                ("assets", Some("js" | "css")) | ("brands", Some("svg"))
+                ("assets", Some("js" | "css" | "png")) | ("brands", Some("svg"))
             )
         {
             return StatusCode::NOT_FOUND.into_response();
@@ -658,10 +658,67 @@ async fn logout(State(d): State<Arc<Dispatch>>, headers: HeaderMap) -> Response 
     );
     response
 }
+async fn upload_attachment(State(d): State<Arc<Dispatch>>, Json(body): Json<Value>) -> Response {
+    let request=(|| -> Result<_> {
+        let project:Project=d.engine.store.get("project",body["projectId"].as_str().ok_or("Choose a project")?)?;
+        Ok((project,body["name"].as_str().ok_or("Missing file name")?.to_owned(),body["data"].as_str().ok_or("Missing file data")?.to_owned()))
+    })();
+    let (project,name,data)=match request { Ok(v)=>v,Err(e)=>return result(Err(e)) };
+    result(tokio::task::spawn_blocking(move||crate::attachments::upload(std::path::Path::new(&project.path),&name,&data)).await.map_err(|e|e.to_string()).and_then(|r|r))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::store::Store;
+    #[tokio::test]
+    async fn dispatch_serves_bundled_icons_without_exposing_other_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(Store::open(&dir.path().join("test.db")).unwrap());
+        let d = Dispatch::new(
+            Arc::new(Engine::new(store)),
+            Arc::new(|_| {}),
+            Arc::new(|path| {
+                Some((
+                    if path.ends_with(".html") {
+                        "text/html"
+                    } else {
+                        "image/png"
+                    }
+                    .into(),
+                    vec![1, 2, 3],
+                ))
+            }),
+        );
+        let status = d.listen(Ipv4Addr::LOCALHOST, 0).await.unwrap();
+        let url = format!("http://127.0.0.1:{}", status["port"]);
+        let client = reqwest::Client::new();
+        let icon = client
+            .get(format!("{url}/assets/unknowncheats-fixture.png"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(icon.status(), StatusCode::OK);
+        assert_eq!(icon.headers()[header::CONTENT_TYPE], "image/png");
+        assert_eq!(&icon.bytes().await.unwrap()[..], &[1, 2, 3]);
+        for path in [
+            "/assets/private.txt",
+            "/assets/page.html",
+            "/assets/.hidden.png",
+            "/brands/private.png",
+        ] {
+            assert_eq!(
+                client
+                    .get(format!("{url}{path}"))
+                    .send()
+                    .await
+                    .unwrap()
+                    .status(),
+                StatusCode::NOT_FOUND
+            );
+        }
+        d.disable().await.unwrap();
+    }
     async fn setup() -> (tempfile::TempDir, Arc<Dispatch>, String) {
         let dir = tempfile::tempdir().unwrap();
         let store = Arc::new(Store::open(&dir.path().join("test.db")).unwrap());
@@ -682,6 +739,111 @@ mod tests {
     async fn built_dispatch_workspace() {
         let dir = tempfile::tempdir().unwrap();
         let store = Arc::new(Store::open(&dir.path().join("browser-test.db")).unwrap());
+        store
+            .put(
+                "project",
+                "browser-project",
+                &Project {
+                    id: "browser-project".into(),
+                    name: "Browser fixture".into(),
+                    path: dir.path().to_string_lossy().into_owned(),
+                    created_at: 1,
+                },
+            )
+            .unwrap();
+        store
+            .put(
+                "provider",
+                "browser-provider",
+                &ProviderConfig {
+                    id: "browser-provider".into(),
+                    name: "Fixture provider".into(),
+                    kind: "deepseek".into(),
+                    model: "deepseek-flash".into(),
+                    endpoint: "http://localhost".into(),
+                    capabilities: Capabilities::default(),
+                    input_price: None,
+                    output_price: None,
+                },
+            )
+            .unwrap();
+        store
+            .put(
+                "session",
+                "browser-chat",
+                &Session {
+                    id: "browser-chat".into(),
+                    title: "Browser workflow fixture".into(),
+                    project_id: "browser-project".into(),
+                    provider_id: "browser-provider".into(),
+                    model: "deepseek-flash".into(),
+                    status: "completed".into(),
+                    created_at: 1,
+                    execution_target: None,
+                    enabled_skills: vec![],
+                    reasoning_effort: None,
+                },
+            )
+            .unwrap();
+        let user = Message::new("browser-chat", "user", "Review the fixture notes".into());
+        store.put("message", &user.id, &user).unwrap();
+        store
+            .audit(&AgentEvent {
+                session_id: "browser-chat".into(),
+                kind: "message".into(),
+                data: json!(user),
+                created_at: 1,
+            })
+            .unwrap();
+        let change = tools::change_file(
+            &store,
+            "browser-chat",
+            dir.path(),
+            "notes.txt",
+            Some("Verified fixture change\n".into()),
+        )
+        .unwrap();
+        store
+            .audit(&AgentEvent {
+                session_id: "browser-chat".into(),
+                kind: "change".into(),
+                data: json!(change),
+                created_at: 1,
+            })
+            .unwrap();
+        let mut step = Message::new(
+            "browser-chat",
+            "assistant",
+            "Checked the fixture MCP status.".into(),
+        );
+        step.tool_calls.push(ToolCall {
+            id: "browser-call".into(),
+            name: "mcp__uc-forum__uc_status".into(),
+            arguments: json!({}),
+            provider_data: None,
+        });
+        let mut result = Message::new(
+            "browser-chat",
+            "tool",
+            json!({"status":"fixture"}).to_string(),
+        );
+        result.tool_call_id = Some("browser-call".into());
+        let answer = Message::new(
+            "browser-chat",
+            "assistant",
+            "Fixture review finished.".into(),
+        );
+        for message in [step, result, answer] {
+            store.put("message", &message.id, &message).unwrap();
+            store
+                .audit(&AgentEvent {
+                    session_id: "browser-chat".into(),
+                    kind: "message".into(),
+                    data: json!(message),
+                    created_at: 1,
+                })
+                .unwrap();
+        }
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .unwrap();
@@ -694,6 +856,7 @@ mod tests {
                     "js" => "text/javascript",
                     "css" => "text/css",
                     "svg" => "image/svg+xml",
+                    "png" => "image/png",
                     _ => return None,
                 };
                 Some((
@@ -1064,13 +1227,4 @@ mod tests {
         assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
         d.disable().await.unwrap();
     }
-}
-
-async fn upload_attachment(State(d): State<Arc<Dispatch>>, Json(body): Json<Value>) -> Response {
-    let request=(|| -> Result<_> {
-        let project:Project=d.engine.store.get("project",body["projectId"].as_str().ok_or("Choose a project")?)?;
-        Ok((project,body["name"].as_str().ok_or("Missing file name")?.to_owned(),body["data"].as_str().ok_or("Missing file data")?.to_owned()))
-    })();
-    let (project,name,data)=match request { Ok(v)=>v,Err(e)=>return result(Err(e)) };
-    result(tokio::task::spawn_blocking(move||crate::attachments::upload(std::path::Path::new(&project.path),&name,&data)).await.map_err(|e|e.to_string()).and_then(|r|r))
 }

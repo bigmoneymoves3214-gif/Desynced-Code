@@ -296,7 +296,7 @@ pub fn map(store: &Store, root: &Path, query: &str, cancel: &CancellationToken) 
                         matching += 1;
                         rows.push((score,json!({"path":path,"language":index.language,"symbol":symbol,"imports":index.imports.iter().take(8).collect::<Vec<_>>(),"parseErrors":index.parse_errors,"fileLimited":index.limited})));
                         if rows.len() > 60 {
-                            rows.sort_by(|a, b| b.0.cmp(&a.0));
+                            rows.sort_by_key(|row| std::cmp::Reverse(row.0));
                             rows.truncate(60);
                             limited = true;
                         }
@@ -306,7 +306,7 @@ pub fn map(store: &Store, root: &Path, query: &str, cancel: &CancellationToken) 
             Err(_) => skipped += 1,
         }
     }
-    rows.sort_by(|a, b| b.0.cmp(&a.0));
+    rows.sort_by_key(|row| std::cmp::Reverse(row.0));
     let total = matching;
     let mut output = vec![];
     let mut budget = 0;

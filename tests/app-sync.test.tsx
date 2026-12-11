@@ -1,0 +1,221 @@
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import App from "../src/App";
+import { emptyState } from "../src/lib/api";
+import type { AgentEvent, Message } from "../src/lib/types";
+const mock = vi.hoisted(() => ({
+  api: vi.fn(),
+  listeners: new Map<string, (event: any) => void>(),
+}));
+vi.mock("../src/lib/api", async (original) => ({
+  ...(await original<any>()),
+  native: true,
+  api: mock.api,
+}));
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: async (name: string, callback: any) => {
+    mock.listeners.set(name, callback);
+    return () => mock.listeners.delete(name);
+  },
+}));
+vi.mock("@tauri-apps/api/webviewWindow", () => ({
+  getCurrentWebviewWindow: () => ({ onDragDropEvent: async () => () => {} }),
+}));
+vi.mock("../src/components/Terminal", () => ({ TerminalOutput: () => null }));
+const session = {
+  id: "s",
+  title: "Review fixture",
+  projectId: "p",
+  providerId: "provider",
+  model: "fixture",
+  status: "idle",
+  createdAt: 1,
+};
+const state = {
+  ...emptyState,
+  projects: [{ id: "p", name: "Fixture", path: "/fixture", createdAt: 1 }],
+  sessions: [session],
+  providers: [
+    {
+      hasKey: true,
+      config: {
+        id: "provider",
+        kind: "custom",
+        name: "Fixture model",
+        model: "fixture",
+        endpoint: "http://localhost",
+        capabilities: {
+          contextWindow: 32000,
+          maxOutput: 1000,
+          tools: true,
+          reasoning: false,
+          streaming: true,
+          vision: false,
+          structuredOutput: false,
+          source: "fixture",
+        },
+        inputPrice: null,
+        outputPrice: null,
+      },
+    },
+  ],
+};
+function emit(kind: string, data: object) {
+  mock.listeners.get("agent-event")?.({
+    payload: { kind, data, sessionId: "s", createdAt: 1 },
+  });
+}
+const message = (id: string, role: string, content: string): Message => ({
+  id,
+  role,
+  content,
+  sessionId: "s",
+  createdAt: 1,
+  toolCalls: [],
+  toolCallId: null,
+  usage: { inputTokens: 0, outputTokens: 0, estimatedCost: null },
+});
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+beforeEach(() => {
+  mock.api.mockImplementation(async (action: string) => {
+    if (action === "bootstrap") return structuredClone(state);
+    if (action === "chat.controls")
+      return { revision: 0, queue: [], goal: null };
+    return [];
+  });
+});
+afterEach(() => {
+  cleanup();
+  vi.resetAllMocks();
+  mock.listeners.clear();
+  localStorage.clear();
+});
+async function openChat() {
+  render(<App />);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Review fixture" }),
+  );
+}
+it("keeps live messages and activity when an older history snapshot finishes loading", async () => {
+  const history = deferred<Message[]>();
+  const activity = deferred<AgentEvent[]>();
+  const base = mock.api.getMockImplementation()!;
+  mock.api.mockImplementation((action: string, payload: unknown) =>
+    action === "session.messages"
+      ? history.promise
+      : action === "session.events"
+        ? activity.promise
+        : base(action, payload),
+  );
+  await openChat();
+  const user = message("u", "user", "Inspect this file");
+  const answer = message("a", "assistant", "Fresh streamed answer");
+  await act(async () => {
+    emit("message", user);
+    emit("message", answer);
+  });
+  expect(screen.getByText("Fresh streamed answer")).toBeInTheDocument();
+  await act(async () => {
+    history.resolve([user]);
+    activity.resolve([]);
+  });
+  expect(screen.getByText("Fresh streamed answer")).toBeInTheDocument();
+});
+it("does not mark a completed fast response as still running when start returns late", async () => {
+  const started = deferred<unknown>();
+  const base = mock.api.getMockImplementation()!;
+  mock.api.mockImplementation((action: string, payload: unknown) =>
+    action === "agent.start" ? started.promise : base(action, payload),
+  );
+  await openChat();
+  fireEvent.change(screen.getByLabelText("Message your coding agent"), {
+    target: { value: "Quick request" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Send request" }));
+  await waitFor(() =>
+    expect(mock.api).toHaveBeenCalledWith("agent.start", expect.anything()),
+  );
+  await act(async () => {
+    emit("status", { status: "running" });
+    emit("status", { status: "completed" });
+  });
+  await act(async () =>
+    started.resolve({ controls: { revision: 0, queue: [], goal: null } }),
+  );
+  expect(
+    screen.queryByRole("button", { name: "Stop agent" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: "Send request" }),
+  ).toBeInTheDocument();
+});
+it("does not overwrite a fresh running status with an older bootstrap response", async () => {
+  await openChat();
+  const refresh = deferred<unknown>();
+  mock.api.mockImplementation((action: string) =>
+    action === "bootstrap" ? refresh.promise : Promise.resolve([]),
+  );
+  await act(async () => mock.listeners.get("mcp-changed")?.({ payload: {} }));
+  await act(async () => emit("status", { status: "running" }));
+  expect(
+    screen.getByRole("button", { name: "Stop agent" }),
+  ).toBeInTheDocument();
+  await act(async () => refresh.resolve(structuredClone(state)));
+  expect(
+    screen.getByRole("button", { name: "Stop agent" }),
+  ).toBeInTheDocument();
+});
+
+it("keeps new edit cards when an older workspace refresh finishes", async () => {
+  const base = mock.api.getMockImplementation()!;
+  const step = {
+    ...message("step", "assistant", "Editing the fixture"),
+    toolCalls: [
+      { id: "call", name: "write_file", arguments: { path: "fresh.txt" } },
+    ],
+  };
+  mock.api.mockImplementation((action: string, payload: unknown) =>
+    action === "session.messages"
+      ? Promise.resolve([message("u", "user", "Update this file"), step])
+      : base(action, payload),
+  );
+  await openChat();
+  await screen.findByText("Editing the fixture");
+  const refresh = deferred<unknown>();
+  mock.api.mockImplementation((action: string) =>
+    action === "bootstrap" ? refresh.promise : Promise.resolve(""),
+  );
+  await act(async () => mock.listeners.get("mcp-changed")?.({ payload: {} }));
+  await act(async () => {
+    emit("change", {
+      id: "change",
+      sessionId: "s",
+      path: "fresh.txt",
+      before: null,
+      after: "new",
+      status: "pending",
+      createdAt: 1,
+    });
+    emit("toolEnd", { id: "call", result: { changeId: "change" } });
+  });
+  expect(
+    screen.getByRole("button", { name: "Review fresh.txt" }),
+  ).toBeInTheDocument();
+  await act(async () => refresh.resolve(structuredClone(state)));
+  expect(
+    screen.getByRole("button", { name: "Review fresh.txt" }),
+  ).toBeInTheDocument();
+});

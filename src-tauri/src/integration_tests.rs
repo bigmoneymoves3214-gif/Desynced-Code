@@ -507,3 +507,76 @@ async fn silent_reasoning_request_can_be_cancelled() {
     let result=tokio::time::timeout(std::time::Duration::from_secs(5),provider.complete(&[Message::new("s","user","test".into())],&[],Arc::new(|_|{}),cancel)).await.unwrap();
     assert_eq!(result.unwrap_err(),"Cancelled");child.kill().await.unwrap();
 }
+
+/// Opt-in only: uses a saved provider's OS credential, never runs in ordinary CI.
+/// Sends synthetic text and a no-op tool exchange; no workspace data or tool execution.
+#[tokio::test]
+#[ignore = "requires explicit DESYNCED_LIVE_PROVIDER_CONFIG and a saved OS credential; makes two billed API calls"]
+async fn live_provider_stream_and_tool_continuation() {
+    let path = std::env::var("DESYNCED_LIVE_PROVIDER_CONFIG")
+        .expect("Set the path to the selected provider config (no API key)");
+    let mut config: ProviderConfig = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    config.capabilities.max_output = 512;
+    config.capabilities.streaming = true;
+    config.capabilities.tools = true;
+    let key =
+        crate::credentials::get(&config.id).expect("Saved provider credential must be accessible");
+    let mut provider = HttpProvider::new(config.clone(), key).unwrap();
+    if crate::reasoning::supported(&config, &config.model, "off") {
+        provider.reasoning_effort = Some("off".into());
+    }
+    let tool = ToolSchema {
+        name: "echo_probe".into(),
+        description: "Return a synthetic test value; this tool has no side effects.".into(),
+        input_schema: json!({"type":"object","properties":{"value":{"type":"string"}},"required":["value"],"additionalProperties":false}),
+    };
+    let mut messages = vec![Message::new("live-probe", "user", "Call echo_probe exactly once with value desynced-probe-ok. After receiving its result, reply with only that value. This is a connection test.".into())];
+    let cancel = CancellationToken::new();
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(60),
+        provider.complete(
+            &messages,
+            std::slice::from_ref(&tool),
+            Arc::new(|_| {}),
+            cancel.clone(),
+        ),
+    )
+    .await
+    .expect("Provider probe exceeded 60 seconds")
+    .expect("Provider tool request failed");
+    assert_eq!(result.calls.len(), 1, "Expected one synthetic tool call");
+    assert_eq!(result.calls[0].name, "echo_probe");
+    assert_eq!(result.calls[0].arguments["value"], "desynced-probe-ok");
+    let mut response = Message::new("live-probe", "assistant", result.content);
+    response.tool_calls = result.calls;
+    response.continuation = result.continuation;
+    let mut tool_result = Message::new(
+        "live-probe",
+        "tool",
+        json!({"value":"desynced-probe-ok"}).to_string(),
+    );
+    tool_result.tool_call_id = Some(response.tool_calls[0].id.clone());
+    messages.extend([response, tool_result]);
+    let chunks = Arc::new(Mutex::new(String::new()));
+    let sink = chunks.clone();
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(60),
+        provider.complete(
+            &messages,
+            &[tool],
+            Arc::new(move |text| sink.lock().unwrap().push_str(&text)),
+            cancel,
+        ),
+    )
+    .await
+    .expect("Provider continuation exceeded 60 seconds")
+    .expect("Provider continuation failed");
+    assert!(result.calls.is_empty());
+    assert!(result.content.contains("desynced-probe-ok"));
+    assert_eq!(*chunks.lock().unwrap(), result.content);
+    assert!(result.usage.input_tokens > 0 && result.usage.output_tokens > 0);
+    println!(
+        "Live {} / {}: streamed tool call, continuation, text deltas and token usage passed",
+        config.kind, config.model
+    );
+}

@@ -165,9 +165,11 @@ pub async fn clipboard() -> Result<Value> {
         c
     };
     #[cfg(target_os = "windows")]
-    return tokio::task::spawn_blocking(windows_clipboard)
-        .await
-        .map_err(|e| e.to_string())?;
+    {
+        tokio::task::spawn_blocking(windows_clipboard)
+            .await
+            .map_err(|e| e.to_string())?
+    }
     #[cfg(target_os = "macos")]
     {
         command.kill_on_drop(true);
@@ -178,8 +180,8 @@ pub async fn clipboard() -> Result<Value> {
         if !out.status.success() {
             return Err("Could not read copied files from the system clipboard".into());
         }
-        return serde_json::from_slice(&out.stdout)
-            .map_err(|_| "Clipboard returned invalid data".into());
+        serde_json::from_slice(&out.stdout)
+            .map_err(|_| "Clipboard returned invalid data".into())
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     Err("Native file clipboard is available on Mac and Windows".into())

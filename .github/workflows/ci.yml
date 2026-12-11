@@ -23,6 +23,8 @@ jobs:
           node-version: 24
           cache: npm
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
@@ -37,6 +39,7 @@ jobs:
       - run: npm run test:uc
         env:
           DESYNCED_TEST_CHROME: ${{ runner.os == 'Windows' && '1' || '' }}
+          DESYNCED_TEST_BUNDLE: '1'
       - run: npm run build
       - run: npm test
       - name: Parse Windows bridges with Windows PowerShell 5.1
@@ -53,6 +56,12 @@ jobs:
       - name: Test native core
         if: runner.os != 'Windows'
         run: cargo test --manifest-path src-tauri/Cargo.toml --no-default-features
+      - name: Lint native core
+        if: runner.os != 'Windows'
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --no-default-features --all-targets -- -D warnings
+      - name: Test paired phone workflows in Chrome
+        if: runner.os == 'macOS'
+        run: cargo test --manifest-path src-tauri/Cargo.toml --no-default-features built_dispatch_workspace -- --ignored --nocapture
       - name: Check native desktop
         if: runner.os != 'Windows'
         run: cargo check --manifest-path src-tauri/Cargo.toml

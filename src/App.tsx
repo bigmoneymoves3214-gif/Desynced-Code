@@ -1,4 +1,5 @@
 import { reconcileControls } from "./lib/chat-controls";
+import { mergeHistoryEvents, mergeHistoryMessages } from "./lib/history-sync";
 import { ToolLabel } from "./components/McpBrand";
 import {
   phoneRequest,
@@ -143,6 +144,17 @@ export default function App() {
     [],
   );
   const [historyRevision, setHistoryRevision] = useState(0);
+  const pendingHistory = useRef<{
+    sessionId: string;
+    messages: Message[];
+    events: AgentEvent[];
+  } | null>(null);
+  const refreshSequence = useRef(0);
+  const eventClock = useRef(0);
+  const changeRevisions = useRef(new Map<string, number>());
+  const statusUpdates = useRef(
+    new Map<string, { revision: number; status: string }>(),
+  );
   const currentRef = useRef(sessionId);
   currentRef.current = sessionId;
   const draftRef = useRef(draft);
@@ -157,10 +169,32 @@ export default function App() {
   );
   const refresh = useCallback(async () => {
     if (!native && !remote) return;
+    const sequence = ++refreshSequence.current;
+    const revision = eventClock.current;
     const state = remote
       ? await phoneState(emptyState)
       : await api<Bootstrap>("bootstrap");
-    setData(state);
+    if (sequence !== refreshSequence.current) return;
+    setData((current) => ({
+      ...state,
+      changes: [
+        ...new Map(
+          [
+            ...state.changes,
+            ...current.changes.filter(
+              (change) =>
+                (changeRevisions.current.get(change.id) || 0) > revision,
+            ),
+          ].map((change) => [change.id, change]),
+        ).values(),
+      ],
+      sessions: state.sessions.map((session) => {
+        const update = statusUpdates.current.get(session.id);
+        return update && update.revision > revision
+          ? { ...session, status: update.status }
+          : session;
+      }),
+    }));
     setProjectId((p) => p || state.projects[0]?.id || "");
     setProviderId((p) => p || state.providers[0]?.config.id || "");
   }, []);
@@ -178,12 +212,12 @@ export default function App() {
   useEffect(() => {
     if (!native) return;
     const pending = listen("mcp-changed", () => {
-      void refresh();
+      void refresh().catch((e) => notify(String(e), true));
     });
     return () => {
       void pending.then((stop) => stop());
     };
-  }, [refresh]);
+  }, [refresh, notify]);
   useEffect(() => {
     if (!native) return;
     const pending = listen<{ errors?: string[]; error?: string }>(
@@ -254,6 +288,25 @@ export default function App() {
         ...all,
         [e.sessionId]: [...(all[e.sessionId] || []), e].slice(-500),
       }));
+      const pending = pendingHistory.current;
+      if (pending?.sessionId === e.sessionId) {
+        pending.events.push(e);
+        if (e.kind === "message")
+          pending.messages.push(e.data as unknown as Message);
+      }
+      const status =
+        e.kind === "status"
+          ? String(e.data.status)
+          : e.kind === "approval"
+            ? "approval"
+            : e.kind === "approvalResolved"
+              ? "running"
+              : undefined;
+      if (status)
+        statusUpdates.current.set(e.sessionId, {
+          revision: ++eventClock.current,
+          status,
+        });
       if (e.kind === "message") {
         const m = e.data as unknown as Message;
         if (m.role === "assistant")
@@ -301,6 +354,7 @@ export default function App() {
       }
       if (e.kind === "change") {
         const c = e.data as unknown as Bootstrap["changes"][number];
+        changeRevisions.current.set(c.id, ++eventClock.current);
         setData((d) => ({
           ...d,
           changes: [...d.changes.filter((x) => x.id !== c.id), c],
@@ -389,6 +443,12 @@ export default function App() {
       return;
     }
     let active = true;
+    const pending = {
+      sessionId,
+      messages: [] as Message[],
+      events: [] as AgentEvent[],
+    };
+    pendingHistory.current = pending;
     api<ChatControls>("chat.controls", { id: sessionId })
       .then((c) => {
         if (active) setControls((old) => ({ ...old, [sessionId]: c }));
@@ -400,13 +460,22 @@ export default function App() {
     ])
       .then(([ms, es]) => {
         if (active) {
-          setMessages(ms);
-          setEvents((all) => ({ ...all, [sessionId]: es }));
+          setMessages(mergeHistoryMessages(ms, pending.messages));
+          setEvents((all) => ({
+            ...all,
+            [sessionId]: mergeHistoryEvents(es, pending.events),
+          }));
         }
       })
-      .catch((e) => notify(String(e), true));
+      .catch((e) => {
+        if (active) notify(String(e), true);
+      })
+      .finally(() => {
+        if (pendingHistory.current === pending) pendingHistory.current = null;
+      });
     return () => {
       active = false;
+      if (pendingHistory.current === pending) pendingHistory.current = null;
     };
   }, [sessionId, notify, historyRevision]);
   useEffect(() => {
@@ -558,6 +627,7 @@ export default function App() {
         await refresh();
         return true;
       }
+      const statusRevision = statusUpdates.current.get(current.id)?.revision;
       const accepted = await api<{ controls?: ChatControls; status?: string }>(
         "agent.start",
         { id: current.id, prompt },
@@ -567,7 +637,9 @@ export default function App() {
       setData((d) => ({
         ...d,
         sessions: d.sessions.map((s) =>
-          s.id === current!.id && !isRunning(s.status)
+          s.id === current!.id &&
+          !isRunning(s.status) &&
+          statusUpdates.current.get(s.id)?.revision === statusRevision
             ? { ...s, status: "running" }
             : s,
         ),

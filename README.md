@@ -36,9 +36,9 @@ Keys are stored with `keyring` in macOS Keychain or Windows Credential Manager. 
 - [Local Codex and Claude Code chat discovery](docs/EXTERNAL-CHATS.md), a separate other-apps section, offline previews and explicit continuation in a Desynced copy.
 - A local [reversing workbench](docs/REVERSING-TOOLS.md): PE metadata, hashes, imports/exports, PDB identity, hex/strings views, exact 64-bit address conversions, and reusable debugging workflow drafts. The agent can use the same read-only binary tools inside its workspace.
 - Subtle page/dialog/menu motion and control feedback, with operating-system reduced-motion support and stable streamed text.
-- Local projects; persisted conversations; rename/delete/search; model selection per session and changes between runs; text/code attachments; Markdown and code highlighting.
+- Local projects; persisted conversations; rename/delete/search; model selection per session and changes between runs; file/folder attachments; Markdown and code highlighting.
 - OpenAI-compatible adapters for DeepSeek, OpenAI, OpenRouter and custom endpoints; native Anthropic Messages and Gemini GenerateContent adapters. Streaming, tool-call assembly, cancellation, bounded retry for 429/5xx, usage normalization and optional configured price estimates.
-- Provider-independent agent loop, structured plans, schema-validated native/MCP tools, bounded context by complete turns, error feedback, verification reminders and a 40-iteration limit.
+- Provider-independent agent loop, structured plans, schema-validated native/MCP tools, automatic checkpoint compaction, error feedback, verification reminders and cancellation-controlled runs without a fixed iteration limit.
 - Scoped text-file tools with symlink/traversal checks and expected-version hashes. Reads/search, writes, renames, deletions, metadata, snapshots and conflict-aware reverts.
 - Approved native shell execution with incremental output, exit codes, bounded buffers, timeout/cancellation and process-tree cleanup. PowerShell on Windows, zsh on macOS. xterm.js displays read-only command output.
 - Git status/history/diff, staging, unstaging, commit creation and isolated worktree creation.
@@ -55,9 +55,9 @@ Keys are stored with `keyring` in macOS Keychain or Windows Credential Manager. 
 - Review is snapshot/file based. Unified highlighted diff and two-version split view are available; per-hunk acceptance, aligned split diff, and aggregate batch review remain on the roadmap. Changes are applied after execution approval; accepting marks them reviewed. Reverting checks the current version first.
 - Knowledge retrieval is lexical, not embedding/vector search. The built-in library includes detailed Windows/kernel/driver workflows and sourced release-specific x64 structure offsets. Reference layouts are not verified against the user’s exact target image/PDB. Match symbols/PDBs to the exact target before using internal structure layouts.
 - Capabilities are explicit configuration. Model-ID discovery does not establish tool/vision/reasoning support. OpenAI uses Chat Completions with `max_completion_tokens`; compatible providers use `max_tokens`. Responses-only models need a future adapter. Gemini function-call signatures are preserved.
-- Context estimates use a conservative character budget, not a model tokenizer. Old complete turns can be dropped from requests; the database retains history. Oversized current tasks fail explicitly rather than cutting tool-call/result pairs apart.
-- This increment supports text/code attachments. Image/PDF input, provider reasoning controls, OAuth, CMD/WSL/shell selection, agent delegation graphs and persistent scoped policy rules remain pending.
-- Windows code and packaging configuration exist; Windows 10/11 runtime validation requires Windows machines. Signing/notarization and an auto-update channel are release work, not implied by a successful local build.
+- Context estimates use a conservative serialized-content budget, not a model tokenizer. Automatic/manual compaction summarizes earlier exchanges and preserves the latest request verbatim; the database retains the original transcript. The provider's real input/output limits still apply.
+- Desktop file/folder drops and clipboard paste create project-relative references, with external files copied into an ignored attachment directory. Browser/Dispatch uploads support files up to 32 MiB. Attaching an image/PDF as a file does not automatically send it as vision input. Provider-specific effort controls and read-only reviewer subagents are available; OAuth, CMD/WSL/shell selection, delegation graphs and persistent scoped policy rules remain pending.
+- Windows CI builds and installs the EXE, launches its native window, and checks the bundled runtime. Physical Windows 10/11 and Hyper-V workflows still need testing on those machines. Signing/notarization and an auto-update channel are release work, not implied by a successful local build.
 
 ## Validate and package
 
@@ -79,7 +79,7 @@ For a faster local macOS development bundle:
 npm run desktop:build -- --debug --bundles app,dmg
 ```
 
-Artifacts are under `src-tauri/target/{debug,release}/bundle/`. The build script selects a macOS-compatible UTF-8 locale for installer helpers. A local unsigned package is not a signed production release. CI is configured to check both Windows and macOS; it does not publish artifacts or release credentials automatically.
+Artifacts are under `src-tauri/target/{debug,release}/bundle/`. The build script selects a macOS-compatible UTF-8 locale for installer helpers. A local unsigned package is not a signed production release. A successful main-branch CI run publishes matching Windows EXE/MSI and Apple Silicon Mac DMG installers with checksums. Publication waits for both platform jobs; packages are not publisher-signed or notarized.
 
 Local HTTP/MCP fixtures test protocol contracts without contacting model providers. They are under `tests/fixtures/` and are never connected automatically or used to generate fake product history. Passing fixtures do not establish compatibility with every live provider/model/server.
 
@@ -107,4 +107,4 @@ docs/                        architecture, security model, roadmap, validation
 
 See [architecture](docs/ARCHITECTURE.md), [security model](docs/SECURITY.md) and [validation](docs/VALIDATION.md).
 
-Computer Use is selectable beside the composer: [setup and scope](docs/COMPUTER-USE.md). UnknownCheats ships as a built-in MCP with a browser login flow; [MCP setup and discovery](docs/MCP.md) covers automatic configuration/local discovery and its limits. File-edit cards in the conversation open the actual stored diff and review controls.
+Computer Use is selectable beside the composer: [setup and scope](docs/COMPUTER-USE.md). UnknownCheats ships as a built-in MCP with a browser login flow; [MCP setup and discovery](docs/MCP.md) covers automatic configuration/local discovery and its limits. File-edit cards expand inline to show the stored diff and review controls.

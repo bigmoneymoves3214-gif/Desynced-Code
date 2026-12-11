@@ -5,7 +5,7 @@ import { copyText } from "../lib/clipboard";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Copy, Check } from "../lib/icons";
-import { useState, isValidElement, type ReactElement } from "react";
+import { memo, useState, isValidElement, type ReactElement } from "react";
 import { Highlight } from "../lib/highlight";
 function target(raw: string) {
   if (/^https?:\/\//i.test(raw)) return { web: true, path: raw };
@@ -36,7 +36,7 @@ function target(raw: string) {
     return null;
   }
 }
-export function Markdown({
+export const Markdown = memo(function Markdown({
   text,
   projectId,
   sessionId,
@@ -110,7 +110,7 @@ export function Markdown({
       )}
     </div>
   );
-}
+});
 function CodeBlock({ children }: { children: React.ReactNode }) {
   const [copied, setCopied] = useState(false),
     [copyError, setCopyError] = useState("");
