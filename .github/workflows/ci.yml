@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [macos-15-intel, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -30,6 +30,7 @@ jobs:
       - name: Test release publication contract
         if: runner.os == 'macOS'
         run: python3 scripts/test-release.py
+      - run: node --test scripts/test-runtime-target.mjs
       - run: npm ci
       - run: npm run prepare:mcp
       - run: npm run typecheck --workspace uc-forum-mcp
@@ -85,18 +86,31 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Install Apple Silicon compilation target
+        if: runner.os == 'macOS'
+        run: rustup target add aarch64-apple-darwin
       - name: Build Mac app and DMG
         if: runner.os == 'macOS'
-        run: npm run desktop:build -- --bundles app,dmg
+        env:
+          DESYNCED_RUNTIME_ARCH: arm64
+          APPLE_SIGNING_IDENTITY: '-'
+        run: npm run desktop:build -- --bundles app,dmg --target aarch64-apple-darwin
+      - name: Verify Mac app and bundled runtime architectures
+        if: runner.os == 'macOS'
+        run: |
+          app=src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Desynced.app
+          test "$(lipo -archs "$app/Contents/MacOS/desynced")" = arm64
+          test "$(lipo -archs "$app/Contents/Resources/resources/uc/node")" = arm64
+          codesign --verify --deep --strict "$app"
       - name: Verify Mac disk image
         if: runner.os == 'macOS'
-        run: hdiutil verify src-tauri/target/release/bundle/dmg/*.dmg
+        run: hdiutil verify src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
       - name: Upload Mac installer
         if: runner.os == 'macOS'
         uses: actions/upload-artifact@v4
         with:
           name: Desynced-macos
-          path: src-tauri/target/release/bundle/dmg/*.dmg
+          path: src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
           if-no-files-found: error
           retention-days: 30
   release:

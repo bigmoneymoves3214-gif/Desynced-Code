@@ -1,3 +1,4 @@
+import { runtimeArchitecture } from "./runtime-target.mjs";
 import { build } from "esbuild";
 import {
   cp,
@@ -31,6 +32,7 @@ const download = (url) =>
       (error, stdout) => (error ? reject(error) : resolve(stdout)),
     ),
   );
+const runtimeArch = runtimeArchitecture(process, process.env.DESYNCED_RUNTIME_ARCH);
 const root = fileURLToPath(new URL("..", import.meta.url));
 const out = path.join(root, "src-tauri/resources/uc");
 await mkdir(path.join(out, "node_modules"), { recursive: true });
@@ -105,7 +107,7 @@ let copy = true;
 try {
   const version = await readFile(path.join(out, "runtime-version"), "utf8");
   await access(executable);
-  copy = !version.startsWith(`official:${process.platform}:${process.arch}:`);
+  copy = !version.startsWith(`official:${process.platform}:${runtimeArch}:`);
 } catch {}
 if (copy) {
   console.log("Resolving official Node 24 LTS runtime…");
@@ -120,7 +122,7 @@ if (copy) {
       : process.platform === "darwin"
         ? "darwin"
         : "linux";
-  const stem = `node-${release.version}-${platform}-${process.arch}`;
+  const stem = `node-${release.version}-${platform}-${runtimeArch}`;
   const archive = stem + (platform === "win" ? ".zip" : ".tar.gz");
   const base = `https://nodejs.org/dist/${release.version}/`;
   const sums = (await download(base + "SHASUMS256.txt")).toString("utf8");
@@ -159,7 +161,7 @@ if (copy) {
     await cp(path.join(temp, stem, "LICENSE"), path.join(out, "LICENSE-Node"));
     await writeFile(
       path.join(out, "runtime-version"),
-      `official:${process.platform}:${process.arch}:${release.version}:${expected}`,
+      `official:${process.platform}:${runtimeArch}:${release.version}:${expected}`,
     );
   } finally {
     await rm(temp, { recursive: true, force: true });
@@ -167,5 +169,5 @@ if (copy) {
 }
 await access(path.join(out, "LICENSE-Node"));
 console.log(
-  `Bundled UnknownCheats MCP and official Node runtime (${process.arch}). Uses installed Chrome/Edge for sign-in.`,
+  `Bundled UnknownCheats MCP and official Node runtime (${runtimeArch}). Uses installed Chrome/Edge for sign-in.`,
 );
