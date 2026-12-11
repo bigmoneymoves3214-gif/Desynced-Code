@@ -789,7 +789,9 @@ mod tests {
                     Some(ToolCall {
                         id: id(),
                         name: "execute_command".into(),
-                        arguments: json!({"command":command,"timeoutSeconds":5}),
+                        // This verifies permissions, not shell startup speed. PowerShell
+                        // can take more than five seconds on a busy Windows runner.
+                        arguments: json!({"command":command,"timeoutSeconds":30}),
                         provider_data: None,
                     })
                 }
@@ -857,14 +859,25 @@ mod tests {
             std::fs::read_to_string(d.path().join("bypass.txt")).unwrap(),
             "verified"
         );
+        let tool_messages: Vec<_> = store
+            .messages("s")
+            .unwrap()
+            .into_iter()
+            .filter(|m| m.role == "tool")
+            .collect();
+        assert!(
+            tool_messages
+                .iter()
+                .any(|m| serde_json::from_str::<Value>(&m.content).unwrap()["success"] == true),
+            "Bypass verification command did not succeed: {:?}",
+            tool_messages.iter().map(|m| &m.content).collect::<Vec<_>>()
+        );
         assert_eq!(provider.calls.load(std::sync::atomic::Ordering::SeqCst), 3);
         assert!(!captured
             .lock()
             .unwrap()
             .iter()
             .any(|e| e.kind == "approval"));
-        assert!(store.messages("s").unwrap().iter().any(|m| m.role == "tool"
-            && serde_json::from_str::<Value>(&m.content).unwrap()["success"] == true));
     }
     #[async_trait]
     impl ModelProvider for WriteOnce {
