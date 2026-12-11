@@ -153,12 +153,15 @@ pub fn upload(root: &Path, name: &str, encoded: &str) -> Result<Value> {
     file.write_all(&bytes).map_err(|e| e.to_string())?;
     Ok(describe(&root, &target, name))
 }
+#[cfg(target_os = "macos")]
+const MAC_CLIPBOARD_SCRIPT: &str = r#"ObjC.import('AppKit'); var p=$.NSPasteboard.generalPasteboard; var urls=p.readObjectsForClassesOptions($.NSArray.arrayWithObject($.NSURL), $()); var paths=[]; if(urls){ for(var i=0;i<urls.count;i++){var u=urls.objectAtIndex(i);if(u.isFileURL)paths.push(ObjC.unwrap(u.path));}} var t=ObjC.unwrap(p.stringForType($.NSPasteboardTypeString)); JSON.stringify({paths:paths,text:typeof t==='string'?t:''});"#;
+
 /// Invoked only by a user paste gesture, never polled.
 pub async fn clipboard() -> Result<Value> {
     #[cfg(target_os = "macos")]
     let mut command = {
         let mut c = tokio::process::Command::new("/usr/bin/osascript");
-        c.args(["-l","JavaScript","-e",r#"ObjC.import('AppKit'); var p=$.NSPasteboard.generalPasteboard; var urls=p.readObjectsForClassesOptions([$.NSURL], $()); var paths=[]; if(urls){ for(var i=0;i<urls.count;i++){var u=urls.objectAtIndex(i);if(u.isFileURL)paths.push(ObjC.unwrap(u.path));}} var t=ObjC.unwrap(p.stringForType($.NSPasteboardTypeString)); JSON.stringify({paths:paths,text:typeof t==='string'?t:''});"#]);
+        c.args(["-l", "JavaScript", "-e", MAC_CLIPBOARD_SCRIPT]);
         c
     };
     #[cfg(target_os = "windows")]
@@ -295,6 +298,46 @@ mod tests {
         )
         .unwrap();
         assert_eq!(again["attachments"][0]["path"], path);
+    }
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn mac_clipboard_reads_files_and_text_from_an_isolated_pasteboard() {
+        let d = tempfile::tempdir().unwrap();
+        let file = d.path().join("notes.txt");
+        fs::write(&file, "fixture").unwrap();
+        for mode in ["files", "text"] {
+            let mut setup =
+                "var p=$.NSPasteboard.pasteboardWithUniqueName; p.clearContents; ".to_owned();
+            if mode == "files" {
+                setup.push_str(&format!("var a=$.NSMutableArray.array; a.addObject($.NSURL.fileURLWithPath({})); a.addObject($.NSURL.fileURLWithPath({})); p.writeObjects(a);",json!(file.to_string_lossy()),json!(d.path().to_string_lossy())));
+            } else {
+                setup.push_str("p.setStringForType('paste λ', $.NSPasteboardTypeString);");
+            }
+            let script = MAC_CLIPBOARD_SCRIPT
+                .replace("var p=$.NSPasteboard.generalPasteboard;", &setup)
+                .replace("JSON.stringify(", "var result=JSON.stringify(")
+                + " p.releaseGlobally; result;";
+            let output = tokio::process::Command::new("/usr/bin/osascript")
+                .args(["-l", "JavaScript", "-e", &script])
+                .output()
+                .await
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+            if mode == "files" {
+                assert_eq!(
+                    value["paths"],
+                    json!([file.to_string_lossy(), d.path().to_string_lossy()])
+                );
+            } else {
+                assert_eq!(value["text"], "paste λ");
+                assert_eq!(value["paths"], json!([]));
+            }
+        }
     }
     #[cfg(target_os = "windows")]
     #[tokio::test]
