@@ -1,3 +1,4 @@
+pub mod attachments;
 pub mod binary;
 pub mod builtin_mcp;
 pub mod chat_links;

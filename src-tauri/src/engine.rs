@@ -320,7 +320,9 @@ impl Engine {
             .map(|r| r.wake.clone())
             .unwrap_or_default();
         let mut verification_reminders = 0;
-        for iteration in 0..40 {
+        let mut iteration = 0u64;
+        loop {
+            iteration = iteration.saturating_add(1);
             if rt.cancel.is_cancelled() {
                 return Err("Cancelled".into());
             }
@@ -328,7 +330,7 @@ impl Engine {
                 &rt.sink,
                 &rt.session,
                 "iteration",
-                json!({"iteration":iteration+1}),
+                json!({"iteration":iteration}),
             );
             let completion = loop {
                 let notified = wake.notified();
@@ -645,10 +647,6 @@ impl Engine {
                 messages.push(observation);
             }
         }
-        Err(
-            "Agent reached the 40-iteration limit. Review the execution log before continuing."
-                .into(),
-        )
     }
 }
 pub fn validate_computer_model(session: &Session, config: &ProviderConfig) -> Result<()> {
@@ -795,6 +793,10 @@ mod tests {
                         provider_data: None,
                     })
                 }
+                2..=46 => Some(ToolCall {
+                    id: id(), name: "read_file".into(),
+                    arguments: json!({"path":"bypass.txt"}), provider_data: None,
+                }),
                 _ => None,
             };
             Ok(match call {
@@ -810,7 +812,7 @@ mod tests {
         }
     }
     #[tokio::test]
-    async fn bypass_executes_file_and_command_without_approval_events() {
+    async fn bypass_executes_without_approval_and_continues_past_forty_steps() {
         let d = tempfile::tempdir().unwrap();
         let store = Arc::new(Store::open(&d.path().join("test.db")).unwrap());
         store.put("setting", "permissionMode", &"bypass").unwrap();
@@ -872,7 +874,7 @@ mod tests {
             "Bypass verification command did not succeed: {:?}",
             tool_messages.iter().map(|m| &m.content).collect::<Vec<_>>()
         );
-        assert_eq!(provider.calls.load(std::sync::atomic::Ordering::SeqCst), 3);
+        assert_eq!(provider.calls.load(std::sync::atomic::Ordering::SeqCst), 48);
         assert!(!captured
             .lock()
             .unwrap()

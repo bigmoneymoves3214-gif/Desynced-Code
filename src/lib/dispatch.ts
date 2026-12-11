@@ -121,6 +121,8 @@ export function phoneAction<T>(
 ): Promise<T> {
   const id = encodeURIComponent(String(payload.id || ""));
   switch (action) {
+    case "attachment.upload":
+      return phoneRequest("attachments", payload);
     case "session.create":
       return phoneRequest("chats", {
         projectId: payload.projectId,

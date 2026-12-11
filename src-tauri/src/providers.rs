@@ -39,7 +39,7 @@ impl HttpProvider {
             reasoning_effort: None,
             client: reqwest::Client::builder()
                 .connect_timeout(std::time::Duration::from_secs(20))
-                .read_timeout(std::time::Duration::from_secs(300))
+                // Reasoning can remain silent for a long time. Cancellation stays user-controlled.
                 .redirect(reqwest::redirect::Policy::none())
                 .build()
                 .map_err(|e| e.to_string())?,

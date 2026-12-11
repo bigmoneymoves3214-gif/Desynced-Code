@@ -81,3 +81,43 @@ it("reports pending and loaded attachments so navigation guards can preserve the
   expect(changed).toHaveBeenLastCalledWith(0);
   HTMLElement.prototype.scrollIntoView = previousScroll;
 });
+
+it("builds attachment references without inlining file contents", async () => {
+  const { attachmentPrompt, droppedFiles } =
+    await import("../src/lib/attachments");
+  const file = new File(["source"], "main.cpp");
+  const files = await droppedFiles({
+    items: [],
+    files: [file],
+  } as unknown as DataTransfer);
+  expect(files.map((f) => f.name)).toEqual(["main.cpp"]);
+  const prompt = attachmentPrompt({
+    name: "sources",
+    path: ".desynced/attachments/id/sources",
+    directory: true,
+  });
+  expect(prompt).toContain("folder");
+  expect(prompt).toContain("workspace tools");
+  expect(prompt).not.toContain("source contents");
+});
+it("collects every batch in a dropped folder and keeps relative paths", async () => {
+  const { droppedFiles } = await import("../src/lib/attachments");
+  const entry = (name: string) => ({
+    name,
+    isFile: true,
+    file: (done: (f: File) => void) => done(new File([name], name)),
+  });
+  const batches = [[entry("a.cpp")], [entry("b.h")], []];
+  const folder = {
+    name: "src",
+    isDirectory: true,
+    createReader: () => ({
+      readEntries: (done: (v: unknown[]) => void) => done(batches.shift()!),
+    }),
+  };
+  const result = await droppedFiles({
+    items: [{ kind: "file", webkitGetAsEntry: () => folder }],
+    files: [],
+  } as unknown as DataTransfer);
+  expect(result.map((f) => f.name)).toEqual(["src/a.cpp", "src/b.h"]);
+});

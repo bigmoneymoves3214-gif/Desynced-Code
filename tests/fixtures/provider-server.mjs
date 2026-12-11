@@ -12,6 +12,7 @@ const server = http.createServer(async (req, res) => {
     gemini = req.url.includes("/models/"),
     anthropic = req.url.endsWith("/messages"),
     truncated = req.url.includes("/truncated/");
+  if (req.url.includes("/silent/")) return;
   if (req.url.includes("/inspect-effort/")) {
     const settings = Object.fromEntries(
       [

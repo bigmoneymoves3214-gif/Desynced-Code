@@ -496,3 +496,14 @@ async fn command_timeout_terminates_promptly() {
     .unwrap();
     assert!(result.unwrap_err().contains("timed out"));
 }
+
+#[tokio::test]
+async fn silent_reasoning_request_can_be_cancelled() {
+    let (mut child, url)=server("provider-server.mjs", &[]).await;
+    let mut cfg=config("deepseek", &url);cfg.endpoint=format!("{url}/silent/v1");
+    let provider=HttpProvider::new(cfg,"fixture-key".into()).unwrap();
+    let cancel=CancellationToken::new();let trigger=cancel.clone();
+    tokio::spawn(async move {tokio::time::sleep(std::time::Duration::from_millis(100)).await;trigger.cancel();});
+    let result=tokio::time::timeout(std::time::Duration::from_secs(5),provider.complete(&[Message::new("s","user","test".into())],&[],Arc::new(|_|{}),cancel)).await.unwrap();
+    assert_eq!(result.unwrap_err(),"Cancelled");child.kill().await.unwrap();
+}

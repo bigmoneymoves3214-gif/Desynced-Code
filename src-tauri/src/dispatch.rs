@@ -259,6 +259,7 @@ impl Dispatch {
             .route("/api/pair", post(pair))
             .route("/api/state", get(state))
             .route("/api/chats", post(create_chat))
+            .route("/api/attachments", post(upload_attachment).layer(DefaultBodyLimit::max(46 * 1024 * 1024)))
             .route("/api/chats/{id}", get(chat))
             .route("/api/chats/{id}/prompt", post(prompt))
             .route("/api/chats/{id}/stop", post(stop))
@@ -716,6 +717,26 @@ mod tests {
         d.disable().await.unwrap();
         assert!(result.success(), "Dispatch browser test failed");
     }
+    #[tokio::test]
+    async fn paired_uploads_accept_files_without_exposing_host_paths() {
+        let (dir,d,url)=setup().await;
+        d.engine.store.put("project","p",&Project{id:"p".into(),name:"Fixture".into(),path:dir.path().to_string_lossy().into_owned(),created_at:now()}).unwrap();
+        let client=reqwest::Client::new();
+        let body=json!({"projectId":"p","name":"folder/source.bin","data":"YQ=="});
+        let endpoint=format!("{url}/api/attachments");
+        assert_eq!(client.post(&endpoint).header("Origin",&url).json(&body).send().await.unwrap().status(),StatusCode::UNAUTHORIZED);
+        let cookie=paired(&d,&url).await;
+        // Larger than the normal prompt-body ceiling, with a file payload rather than inline context.
+        let mut body=body;body["data"]=json!("YWFh".repeat(70000));
+        let response=client.post(&endpoint).header("Origin",&url).header("Cookie",&cookie).json(&body).send().await.unwrap();
+        assert!(response.status().is_success(),"{}",response.status());
+        let result:Value=response.json().await.unwrap();
+        let path=result["path"].as_str().unwrap();assert!(!std::path::Path::new(path).is_absolute());
+        assert_eq!(std::fs::metadata(dir.path().join(path)).unwrap().len(),210000);
+        body["name"]=json!("../../outside");
+        assert_eq!(client.post(&endpoint).header("Origin",&url).header("Cookie",&cookie).json(&body).send().await.unwrap().status(),StatusCode::BAD_REQUEST);
+        d.disable().await.unwrap();
+    }
     async fn paired(d: &Dispatch, url: &str) -> String {
         let code = d.pair_code().unwrap()["pairing"]["code"]
             .as_str()
@@ -1043,4 +1064,13 @@ mod tests {
         assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
         d.disable().await.unwrap();
     }
+}
+
+async fn upload_attachment(State(d): State<Arc<Dispatch>>, Json(body): Json<Value>) -> Response {
+    let request=(|| -> Result<_> {
+        let project:Project=d.engine.store.get("project",body["projectId"].as_str().ok_or("Choose a project")?)?;
+        Ok((project,body["name"].as_str().ok_or("Missing file name")?.to_owned(),body["data"].as_str().ok_or("Missing file data")?.to_owned()))
+    })();
+    let (project,name,data)=match request { Ok(v)=>v,Err(e)=>return result(Err(e)) };
+    result(tokio::task::spawn_blocking(move||crate::attachments::upload(std::path::Path::new(&project.path),&name,&data)).await.map_err(|e|e.to_string()).and_then(|r|r))
 }
