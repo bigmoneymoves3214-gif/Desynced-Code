@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Desynced uses the microphone when you dictate into the message box.</string>
+  <key>NSSpeechRecognitionUsageDescription</key>
+  <string>Desynced uses Apple Speech to transcribe dictated messages.</string>
+</dict>
+</plist>

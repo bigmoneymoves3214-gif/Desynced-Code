@@ -2,6 +2,7 @@
 mod chat_tests;
 mod compaction;
 mod controls;
+mod questions;
 mod reviewers;
 use crate::{
     credentials,
@@ -29,6 +30,7 @@ pub struct Engine {
     pub computer: Arc<crate::computer::Computer>,
     pub(crate) scheduler: Mutex<()>,
     active: Mutex<HashMap<String, ActiveRun>>,
+    questions: Mutex<HashMap<String, tokio::sync::oneshot::Sender<Value>>>,
     vm_leases: Mutex<HashMap<String, String>>,
 }
 impl Engine {
@@ -42,6 +44,7 @@ impl Engine {
             computer: Arc::new(crate::computer::Computer::default()),
             scheduler: Mutex::new(()),
             active: Mutex::new(HashMap::new()),
+            questions: Mutex::new(HashMap::new()),
             vm_leases: Mutex::new(HashMap::new()),
         }
     }
@@ -107,6 +110,7 @@ impl Engine {
         prompt: String,
         sink: EventSink,
         queue: Option<Vec<Queued>>,
+        persistent: bool,
     ) -> Result<()> {
         if prompt.trim().is_empty() || prompt.len() > 200_000 {
             return Err("Request must contain 1–200,000 bytes".into());
@@ -163,6 +167,9 @@ impl Engine {
             ("message".into(), message.id.clone(), json!(message)),
             ("session".into(), running.id.clone(), json!(running)),
         ];
+        if persistent {
+            records.push(("goal".into(), session_id.clone(), controls::persistent_goal(&message)));
+        }
         if let Some(queue) = queue {
             records.push(("chatQueue".into(), session_id.clone(), json!(queue)))
         }
@@ -190,6 +197,7 @@ impl Engine {
                 json!({"status":"running"}),
             );
             emit(&audit_sink, &session_id, "message", json!(message));
+            if persistent { engine.changed(&session_id, &audit_sink); }
             let rt = ToolRuntime {
                 store: engine.store.clone(),
                 root,
@@ -320,6 +328,7 @@ impl Engine {
             .map(|r| r.wake.clone())
             .unwrap_or_default();
         let mut verification_reminders = 0;
+        let mut persistence_reminders = 0;
         let mut iteration = 0u64;
         loop {
             iteration = iteration.saturating_add(1);
@@ -344,7 +353,12 @@ impl Engine {
                     instructions.push_str("\nFor this text-only model, end your answer with a line GOAL COMPLETE or GOAL BLOCKED followed by a colon and brief evidence. Continue when neither applies.");
                 }
                 if let Some(goal) = active_goal {
-                    instructions.push_str(&format!("\nPersistent user goal: {}. Continue until verified or blocked. With tools enabled use report_goal with the evidence or blocker.",goal["text"]));
+                    if goal["persistent"] == true {
+                        instructions.push_str("\nPersistence is enabled for the user's objective. Keep working through outstanding requirements, test the result, reassess failed assumptions and revise your approach. Review your own work against the user's request before finishing. Ask the user when you cannot resolve a consequential decision. Use report_goal with observed evidence or a concrete blocker.");
+                        instructions.push_str(&format!("\nPersistent objective summary: {}", goal["text"]));
+                    } else {
+                        instructions.push_str(&format!("\nPersistent user goal: {}. Continue until verified or blocked. With tools enabled use report_goal with the evidence or blocker.",goal["text"]));
+                    }
                 }
                 let request_schemas: &[ToolSchema] = if config.capabilities.tools { &schemas } else { &[] };
                 let effective = self
@@ -445,17 +459,36 @@ impl Engine {
                     if let Some((status, evidence)) =
                         marker.filter(|(_, e)| !config.capabilities.tools && !e.trim().is_empty())
                     {
+                        if goal["persistent"] == true && status == "completed" && goal["reviewRequested"] != true {
+                            goal["reviewRequested"] = json!(true);
+                            self.store.put("goal", &rt.session, &goal)?;
+                            let mut review = Message::new(&rt.session, "user", "Review your answer against the original request. Correct any gaps and report the final conclusion with evidence.".into());
+                            review.observation = true;
+                            messages.push(review);
+                            continue;
+                        }
                         goal["status"] = json!(status);
                         goal["evidence"] = json!(evidence.trim());
                         self.store.put("goal", &rt.session, &goal)?;
                         self.changed(&rt.session, &rt.sink);
                     } else {
-                        messages.push(Message::new(&rt.session,"user","Continue the active goal or record its completion or blocker with evidence.".into()));
+                        persistence_reminders += 1;
+                        if goal["persistent"] == true && persistence_reminders >= 3 {
+                            goal["status"] = json!("paused");
+                            goal["evidence"] = json!("The model repeatedly ended its turn without recording completion or a concrete blocker. Resume to continue.");
+                            self.store.put("goal", &rt.session, &goal)?;
+                            self.changed(&rt.session, &rt.sink);
+                            return Err("Persistent task paused because the model did not report a result. Resume from the goal panel.".into());
+                        }
+                        let mut reminder = Message::new(&rt.session, "user", "Continue the active goal or record its completion or blocker with evidence.".into());
+                        reminder.observation = true;
+                        messages.push(reminder);
                         continue;
                     }
                 }
                 return Ok(());
             }
+            persistence_reminders = 0;
             let mut screenshot_observations = Vec::new();
             for call in &response.tool_calls {
                 if rt.cancel.is_cancelled() {
@@ -521,11 +554,24 @@ impl Engine {
                     {
                         observed_before = Some(tools::workspace_snapshot(&rt.root));
                     }
-                    if call.name == "report_goal" {
+                    if call.name == "request_user_input" {
+                        self.ask_user(rt, &call.arguments, &wake).await
+                    } else if call.name == "report_goal" {
                         let _guard = self.scheduler.lock().map_err(|e| e.to_string())?;
                         let mut goal = self.store.get::<Value>("goal", &rt.session)?;
                         if goal["status"] != "active" {
                             return Err("There is no active goal".into());
+                        }
+                        if goal["persistent"] == true
+                            && call.arguments["status"] == "completed"
+                            && (goal["reviewRequested"] != true || goal["reviewTurn"] == response.id)
+                        {
+                            if goal["reviewRequested"] != true {
+                                goal["reviewRequested"] = json!(true);
+                                goal["reviewTurn"] = json!(response.id);
+                                self.store.put("goal", &rt.session, &goal)?;
+                            }
+                            return Ok(json!({"status":"active","next":"Review the result against the original objective and constraints. Check evidence, run any remaining relevant verification, and fix any gaps. Report completion again with the final evidence, or report the concrete blocker."}));
                         }
                         goal["status"] = call.arguments["status"].clone();
                         goal["evidence"] = call.arguments["evidence"].clone();

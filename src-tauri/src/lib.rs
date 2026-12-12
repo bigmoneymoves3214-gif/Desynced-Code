@@ -7,6 +7,8 @@ pub mod code_intelligence;
 pub mod credentials;
 #[cfg(feature = "desktop")]
 mod desktop;
+#[cfg(feature = "desktop")]
+mod dictation;
 pub mod dispatch;
 pub mod engine;
 pub mod external_chats;

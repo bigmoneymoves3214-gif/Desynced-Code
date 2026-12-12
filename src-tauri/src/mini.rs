@@ -162,6 +162,7 @@ impl Mini {
                 .replace('_', " "),
             "toolEnd" | "iteration" => "Working".into(),
             "approval" => "Waiting for approval".into(),
+            "waiting" => "Waiting for your answer".into(),
             "status" => match e.data["status"].as_str() {
                 Some("completed") => "Completed",
                 Some("running") => "Working",

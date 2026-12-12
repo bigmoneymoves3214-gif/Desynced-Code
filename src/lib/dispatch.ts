@@ -26,9 +26,9 @@ export async function phoneRequest<T>(
   });
   if (res.status === 401 && route !== "pair")
     window.dispatchEvent(new Event("dispatch-unpaired"));
-  const value = await res.json();
+  const value = await res.json().catch(() => null);
   if (!res.ok)
-    throw new Error(value.error || `Dispatch request failed (${res.status})`);
+    throw new Error(value?.error || `Dispatch request failed (${res.status})`);
   return value;
 }
 type WireState = {
@@ -130,6 +130,7 @@ export function phoneAction<T>(
         title: payload.title,
         reasoningEffort: payload.reasoningEffort,
       });
+    case "chat.answer":
     case "chat.compact":
     case "chat.effort":
     case "chat.history":
@@ -137,7 +138,10 @@ export function phoneAction<T>(
     case "chat.goal":
       return phoneRequest(`chats/${id}/${action.split(".")[1]}`, payload);
     case "agent.start":
-      return phoneRequest(`chats/${id}/prompt`, { prompt: payload.prompt });
+      return phoneRequest(`chats/${id}/prompt`, {
+        prompt: payload.prompt,
+        ...(payload.persistent ? { persistent: true } : {}),
+      });
     case "agent.cancel":
       return phoneRequest(`chats/${id}/stop`, {});
     case "approval.resolve":

@@ -582,7 +582,11 @@ export default function App() {
       notify(String(e), true);
     }
   };
-  const send = async (prompt: string, goal?: string): Promise<boolean> => {
+  const send = async (
+    prompt: string,
+    goal?: string,
+    persistent = false,
+  ): Promise<boolean> => {
     try {
       if (!project) {
         notify("Open a project folder before starting an agent.", true);
@@ -608,11 +612,6 @@ export default function App() {
           executionTarget: executionTarget || null,
           enabledSkills,
         });
-        if (!remote)
-          current = await api<Session>("session.update", {
-            id: current.id,
-            title: prompt.split("\n")[0].slice(0, 60),
-          });
         setData((d) => ({ ...d, sessions: [...d.sessions, current!] }));
         currentRef.current = current.id;
         setSessionId(current.id);
@@ -624,13 +623,13 @@ export default function App() {
           text: prompt,
         });
         setControls((old) => ({ ...old, [current!.id]: state }));
-        await refresh();
+        void refresh().catch((error) => notify(String(error), true));
         return true;
       }
       const statusRevision = statusUpdates.current.get(current.id)?.revision;
       const accepted = await api<{ controls?: ChatControls; status?: string }>(
         "agent.start",
-        { id: current.id, prompt },
+        { id: current.id, prompt, ...(persistent ? { persistent } : {}) },
       );
       if (accepted?.controls)
         setControls((old) => ({ ...old, [current!.id]: accepted.controls! }));

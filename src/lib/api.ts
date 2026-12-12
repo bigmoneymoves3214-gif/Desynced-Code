@@ -125,7 +125,10 @@ export function newProvider(kind: string): ProviderConfig {
 }
 export function isRunning(status?: string) {
   return (
-    status === "running" || status === "approval" || status === "compacting"
+    status === "running" ||
+    status === "approval" ||
+    status === "compacting" ||
+    status === "waiting"
   );
 }
 export function relativeTime(time: number) {

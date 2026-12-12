@@ -57,3 +57,6 @@ export { default as Upload } from "lucide-react/icons/upload";
 export { default as X } from "lucide-react/icons/x";
 
 export { default as Shrink } from "lucide-react/icons/shrink";
+
+export { default as Mic } from "lucide-react/icons/mic";
+export { default as Repeat2 } from "lucide-react/icons/repeat-2";

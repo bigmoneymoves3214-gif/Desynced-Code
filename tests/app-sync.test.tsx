@@ -219,3 +219,51 @@ it("keeps new edit cards when an older workspace refresh finishes", async () => 
     screen.getByRole("button", { name: "Review fresh.txt" }),
   ).toBeInTheDocument();
 });
+
+it("clears an accepted large draft even if the composer unmounts before acknowledgment", async () => {
+  const accepted = deferred<unknown>();
+  const base = mock.api.getMockImplementation()!;
+  mock.api.mockImplementation((action: string, payload: unknown) => action === "agent.start" ? accepted.promise : base(action, payload));
+  await openChat();
+  const large = "Review this long description. ".repeat(4000);
+  fireEvent.change(screen.getByLabelText("Message your coding agent"), { target: { value: large } });
+  fireEvent.click(screen.getByRole("button", { name: "Send request" }));
+  await waitFor(() => expect(mock.api).toHaveBeenCalledWith("agent.start", { id: "s", prompt: large }));
+  fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+  expect(screen.queryByLabelText("Message your coding agent")).not.toBeInTheDocument();
+  await act(async () => accepted.resolve({}));
+  fireEvent.click(screen.getByRole("button", { name: "Review fixture" }));
+  expect(screen.getByLabelText("Message your coding agent")).toHaveValue("");
+});
+
+it("preserves text typed while the submitted draft is pending", async () => {
+  const accepted = deferred<unknown>();
+  const base = mock.api.getMockImplementation()!;
+  mock.api.mockImplementation((action: string, payload: unknown) => action === "agent.start" ? accepted.promise : base(action, payload));
+  await openChat();
+  const input = screen.getByLabelText("Message your coding agent");
+  fireEvent.change(input, { target: { value: "First request" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send request" }));
+  fireEvent.change(input, { target: { value: "New draft" } });
+  await act(async () => accepted.resolve({}));
+  expect(input).toHaveValue("New draft");
+});
+
+it("answers a multipart question without sending or replacing the composer draft", async () => {
+  await openChat();
+  const draft = screen.getByLabelText("Message your coding agent");
+  fireEvent.change(draft, { target: { value: "Unsent note" } });
+  await act(async () => {
+    emit("status", { status: "waiting" });
+    emit("chatControls", { revision: 1, queue: [], goal: null, question: { id: "question", questions: [
+      { prompt: "Which fixture?", options: [{ label: "First", description: "Use the first sample" }, { label: "Second" }] },
+      { prompt: "Any constraints?" },
+    ] } });
+  });
+  fireEvent.click(screen.getByRole("radio", { name: /First/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Next" }));
+  fireEvent.change(screen.getByLabelText("Your answer"), { target: { value: "Keep it read only" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send answers" }));
+  await waitFor(() => expect(mock.api).toHaveBeenCalledWith("chat.answer", { id: "s", requestId: "question", answers: ["First", "Keep it read only"] }));
+  expect(draft).toHaveValue("Unsent note");
+});

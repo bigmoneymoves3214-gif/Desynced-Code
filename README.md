@@ -48,6 +48,14 @@ Keys are stored with `keyring` in macOS Keychain or Windows Credential Manager. 
 - Official Rust MCP SDK client: stdio and Streamable HTTP, negotiation, discovery, invocation, disconnect, per-call approval, bearer-token and environment-secret references in the OS credential store.
 - Eleven versioned knowledge files, local SQLite FTS5/BM25 retrieval, automatic task-based retrieval, source/version reporting and text/Markdown imports. No IDA plugin or IDAPython integration is installed; connect your own MCP server.
 
+### Chat questions, Persistence, and dictation
+
+When a tool-capable model needs a decision, it can pause the current run and show a question above the composer. Pick an option, type your own answer, or skip. The run continues with the result. Questions work from the desktop and paired Dispatch.
+
+Turn on **Persistence** beside the composer to carry the next prompt as a chat goal. The agent continues through intermediate turns and reviews its work before reporting completion. Stop the run to pause the goal and resume it with `/goal resume`. Model calls use your configured provider and its billing. Long tasks can stop at a blocker or provider limit.
+
+Click the microphone beside Send to dictate into the draft. macOS uses Apple Speech and Windows uses the installed Windows speech recognizer. Allow microphone access and install speech support for your language if needed. Apple Speech may use its online service when on-device recognition is unavailable. Dispatch uses browser speech recognition on browsers that support it. Dictation inserts editable text and does not send the draft.
+
 ## Boundaries to understand
 
 - Shell commands and MCP processes **are not OS-sandboxed**. Filesystem-tool confinement is not process confinement. Their capabilities are disclosed in approval dialogs. Commands, MCP calls and deletions require approval in normal/trusted modes. The explicit Bypass Permissions mode runs registered tools without prompts.

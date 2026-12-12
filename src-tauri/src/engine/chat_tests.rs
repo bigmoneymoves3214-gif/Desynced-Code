@@ -362,13 +362,26 @@ async fn steering_releases_approval_and_skips_remaining_unstarted_tools() {
 #[tokio::test]
 async fn custom_and_repository_instructions_reach_the_model_on_existing_chats() {
     let (dir, e, mut rx) = setup();
-    e.store.put("setting", "customInstructions", &"Global preference fixture").unwrap();
-    e.store.put("instructions", "p", &"Explicit project fixture").unwrap();
+    e.store
+        .put(
+            "setting",
+            "customInstructions",
+            &"Global preference fixture",
+        )
+        .unwrap();
+    e.store
+        .put("instructions", "p", &"Explicit project fixture")
+        .unwrap();
     std::fs::write(dir.path().join("AGENTS.md"), "Repository guidance fixture").unwrap();
     let sink: EventSink = Arc::new(|_| {});
-    e.start("s".into(), "Inspect the project".into(), sink).unwrap();
+    e.start("s".into(), "Inspect the project".into(), sink)
+        .unwrap();
     let (messages, _, reply) = request(&mut rx).await;
-    for text in ["Global preference fixture", "Explicit project fixture", "Repository guidance fixture"] {
+    for text in [
+        "Global preference fixture",
+        "Explicit project fixture",
+        "Repository guidance fixture",
+    ] {
         assert!(messages[0].content.contains(text));
     }
     reply.send(answer("Done")).unwrap();
@@ -506,4 +519,154 @@ async fn compaction_retries_an_oversized_checkpoint_without_dropping_the_latest_
             original.content
         );
     }
+}
+
+fn ask_fixture() -> Completion {
+    Completion {
+        calls: vec![ToolCall {
+            id: "ask".into(),
+            name: "request_user_input".into(),
+            arguments: json!({"questions":[{"prompt":"Which fixture should be used?","options":[{"label":"First"},{"label":"Second"}]},{"prompt":"Any constraints?"}]}),
+            provider_data: None,
+        }],
+        ..Default::default()
+    }
+}
+
+async fn wait_for_question(engine: &Engine) -> Value {
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let controls = engine.chat_controls("s").unwrap();
+            if !controls["question"].is_null() {
+                return controls;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn question_waits_for_valid_answers_and_resumes_the_same_run() {
+    let (_dir, engine, mut requests) = setup();
+    engine
+        .start("s".into(), "Review the fixture".into(), Arc::new(|_| {}))
+        .unwrap();
+    let (_, tools, response) = request(&mut requests).await;
+    assert!(tools
+        .iter()
+        .any(|schema| schema.name == "request_user_input"));
+    response.send(ask_fixture()).unwrap();
+    let before = wait_for_question(&engine).await;
+    let id = before["question"]["id"].as_str().unwrap();
+    assert!(requests.try_recv().is_err());
+    assert!(engine
+        .answer_question("other-chat", id, &json!(["First", "none"]))
+        .is_err());
+    assert!(engine.answer_question("s", id, &json!(["First"])).is_err());
+    engine
+        .answer_question("s", id, &json!(["Second", "Keep the sample untouched"]))
+        .unwrap();
+    let (messages, _, response) = request(&mut requests).await;
+    let answer = messages.last().unwrap();
+    assert_eq!(answer.tool_call_id.as_deref(), Some("ask"));
+    assert!(answer.content.contains("Keep the sample untouched"));
+    assert!(answer.content.contains("Second"));
+    let after = engine.chat_controls("s").unwrap();
+    assert!(after["question"].is_null());
+    assert!(after["revision"].as_u64() > before["revision"].as_u64());
+    assert!(engine.answer_question("s", id, &Value::Null).is_err());
+    response
+        .send(Completion {
+            content: "Reviewed the second fixture.".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    idle(&engine).await;
+}
+
+#[tokio::test]
+async fn steering_past_a_question_clears_it_and_supplies_the_new_prompt() {
+    let (_dir, engine, mut requests) = setup();
+    let sink: EventSink = Arc::new(|_| {});
+    engine
+        .start("s".into(), "Review the fixture".into(), sink.clone())
+        .unwrap();
+    request(&mut requests).await.2.send(ask_fixture()).unwrap();
+    wait_for_question(&engine).await;
+    engine
+        .start("s".into(), "Use the first fixture".into(), sink.clone())
+        .unwrap();
+    let controls = engine.chat_controls("s").unwrap();
+    engine
+        .queue_action(
+            "s",
+            controls["queue"][0]["id"].as_str().unwrap(),
+            "steer",
+            sink,
+        )
+        .unwrap();
+    let (context, _, response) = request(&mut requests).await;
+    assert_eq!(context.last().unwrap().content, "Use the first fixture");
+    assert!(engine.chat_controls("s").unwrap()["question"].is_null());
+    response.send(answer("Reviewed")).unwrap();
+    idle(&engine).await;
+}
+
+#[tokio::test]
+async fn queued_persistence_asks_for_review_before_completing() {
+    let (_dir, engine, mut requests) = setup();
+    let sink: EventSink = Arc::new(|_| {});
+    engine
+        .start("s".into(), "First request".into(), sink.clone())
+        .unwrap();
+    let first = request(&mut requests).await.2;
+    engine
+        .start_prompt(
+            "s".into(),
+            "Check the remaining fixtures".into(),
+            sink,
+            true,
+        )
+        .unwrap();
+    assert!(engine.chat_controls("s").unwrap()["goal"].is_null());
+    first.send(answer("First finished")).unwrap();
+    let (messages, _, reply) = request(&mut requests).await;
+    assert!(messages[0].content.contains("Persistence is enabled"));
+    assert_eq!(
+        messages.last().unwrap().content,
+        "Check the remaining fixtures"
+    );
+    let report = |id: &str| Completion {
+        calls: vec![ToolCall {
+            id: id.into(),
+            name: "report_goal".into(),
+            arguments: json!({"status":"completed","evidence":"Verified all fixtures"}),
+            provider_data: None,
+        }],
+        ..Default::default()
+    };
+    reply.send(report("first-report")).unwrap();
+    let (messages, _, reply) = request(&mut requests).await;
+    assert!(messages
+        .last()
+        .unwrap()
+        .content
+        .contains("Review the result"));
+    assert_eq!(
+        engine.chat_controls("s").unwrap()["goal"]["status"],
+        "active"
+    );
+    reply.send(report("final-report")).unwrap();
+    request(&mut requests)
+        .await
+        .2
+        .send(answer("Review complete"))
+        .unwrap();
+    idle(&engine).await;
+    assert_eq!(
+        engine.chat_controls("s").unwrap()["goal"]["status"],
+        "completed"
+    );
 }

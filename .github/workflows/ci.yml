@@ -48,6 +48,7 @@ jobs:
         run: |
           $env:PSModulePath = "$PSHOME\Modules;${env:ProgramFiles}\WindowsPowerShell\Modules"
           ./scripts/validate-powershell.ps1
+          ./src-tauri/native/dictation.ps1 -CompileOnly
           ./scripts/test-guest-contract.ps1
           ./scripts/test-computer-contract.ps1
       - name: Test native Windows release

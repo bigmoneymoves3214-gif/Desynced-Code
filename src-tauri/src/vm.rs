@@ -165,6 +165,7 @@ pub fn allowed_in_guest_session(tool: &str) -> bool {
             | "repository_map"
             | "code_symbols"
             | "report_goal"
+            | "request_user_input"
             | "consult_subagents"
             | "list_directory"
             | "read_file"

@@ -29,15 +29,20 @@ impl Store {
  INSERT INTO chat_control_versions VALUES(NEW.id,1) ON CONFLICT(session) DO UPDATE SET version=version+1; END;
  CREATE TRIGGER IF NOT EXISTS controls_delete AFTER DELETE ON records WHEN OLD.kind IN ('chatQueue','goal','compaction') BEGIN
  INSERT INTO chat_control_versions VALUES(OLD.id,1) ON CONFLICT(session) DO UPDATE SET version=version+1; END;
+ CREATE TRIGGER IF NOT EXISTS question_insert AFTER INSERT ON records WHEN NEW.kind='chatQuestion' BEGIN
+ INSERT INTO chat_control_versions VALUES(NEW.id,1) ON CONFLICT(session) DO UPDATE SET version=version+1; END;
+ CREATE TRIGGER IF NOT EXISTS question_delete AFTER DELETE ON records WHEN OLD.kind='chatQuestion' BEGIN
+ INSERT INTO chat_control_versions VALUES(OLD.id,1) ON CONFLICT(session) DO UPDATE SET version=version+1; END;
  CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY,session TEXT,body TEXT NOT NULL);
  CREATE INDEX IF NOT EXISTS audit_session ON audit(session,id);
  CREATE VIRTUAL TABLE IF NOT EXISTS knowledge USING fts5(title,body,source,version);").map_err(|e|e.to_string())?;
         // A running process cannot survive an application restart. Keep history, clear stale states.
+        db.execute("DELETE FROM records WHERE kind='chatQuestion'", []).map_err(|e| e.to_string())?;
         let store = Self { db: Mutex::new(db) };
         for mut session in store.list::<Session>("session")? {
             if matches!(
                 session.status.as_str(),
-                "running" | "approval" | "compacting"
+                "running" | "approval" | "compacting" | "waiting"
             ) {
                 if let Some(mut goal) = store.optional::<serde_json::Value>("goal", &session.id)? {
                     if goal["status"] == "active" {
@@ -58,6 +63,7 @@ impl Store {
             "SELECT json_object('revision',coalesce((SELECT version FROM chat_control_versions WHERE session=?1),0),
             'queue',json(coalesce((SELECT body FROM records WHERE kind='chatQueue' AND id=?1),'[]')),
             'goal',json((SELECT body FROM records WHERE kind='goal' AND id=?1)),
+            'question',json((SELECT body FROM records WHERE kind='chatQuestion' AND id=?1)),
             'compaction',json((SELECT body FROM records WHERE kind='compaction' AND id=?1)))",
             [session], |row| row.get(0),
         ).map_err(|e| e.to_string())?;

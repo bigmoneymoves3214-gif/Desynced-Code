@@ -172,9 +172,22 @@ export interface CompactionInfo {
   afterTokens: number;
   createdAt: number;
 }
+export interface UserQuestion {
+  id: string;
+  questions: {
+    prompt: string;
+    options?: { label: string; description?: string }[];
+  }[];
+}
 export interface ChatControls {
+  question?: UserQuestion | null;
   revision?: number;
   compaction?: CompactionInfo | null;
   queue: { id: string; text: string; steering: boolean }[];
-  goal: { text: string; status: string; evidence?: string } | null;
+  goal: {
+    text: string;
+    status: string;
+    evidence?: string;
+    persistent?: boolean;
+  } | null;
 }

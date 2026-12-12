@@ -8,6 +8,8 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { open } from "@tauri-apps/plugin-dialog";
 import { ToolLabel } from "./McpBrand";
 import { ChatTranscript } from "./ChatTranscript";
+import { QuestionCard } from "./QuestionCard";
+import { DictationButton } from "./Dictation";
 import { QueuedPrompts } from "./QueuedPrompts";
 import { commands, ControlsPanel } from "./ChatCommands";
 import { remote } from "../lib/dispatch";
@@ -16,7 +18,15 @@ import { EffortPicker } from "./EffortPicker";
 import { Choice } from "./Choice";
 import { ProviderIcon } from "./ProviderIcon";
 import { SkillPicker } from "./SkillPicker";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import {
   ArrowUp,
   Shrink,
@@ -39,6 +49,7 @@ import {
   ChevronRight,
   GitCompareArrows,
   MoreHorizontal,
+  Repeat2,
 } from "../lib/icons";
 import type {
   AgentEvent,
@@ -95,8 +106,12 @@ export function Chat({
   streaming: string;
   events: AgentEvent[];
   draft: string;
-  setDraft: (s: string) => void;
-  send: (prompt: string, goal?: string) => Promise<boolean>;
+  setDraft: Dispatch<SetStateAction<string>>;
+  send: (
+    prompt: string,
+    goal?: string,
+    persistent?: boolean,
+  ) => Promise<boolean>;
   cancel: () => void;
   addProject: () => void;
   chooseProject: (id: string) => void;
@@ -128,6 +143,8 @@ export function Chat({
   onAttachmentsChange?: (count: number) => void;
 }) {
   const [panel, setPanel] = useState("");
+  const [persistent, setPersistent] = useState(false);
+  const submitLock = useRef(false);
   const [compactBusy, setCompactBusy] = useState(false);
   useEffect(() => setPanel(""), [session?.id]);
   const [suggestionIndex, setSuggestionIndex] = useState(0);
@@ -448,12 +465,13 @@ export function Chat({
     if (
       (!draft.trim() && !attachments.length) ||
       attaching ||
-      sending ||
+      submitLock.current ||
       effortBusy ||
       permissionBusy ||
       skillBusy
     )
       return;
+    submitLock.current = true;
     setSending(true);
     try {
       const cmd = draft
@@ -468,7 +486,7 @@ export function Chat({
             ? arg
             : "set";
           if (await send(arg, action)) {
-            setDraft("");
+            setDraft((current) => current === draft ? "" : current);
             setPanel("goal");
           }
         } else {
@@ -477,13 +495,17 @@ export function Chat({
         return;
       }
       const prompt = draft + attachments.map(attachmentPrompt).join("");
-      if (await send(prompt)) {
-        if (input.current?.value === draft) setDraft("");
+      const accepted = persistent
+        ? await send(prompt, undefined, true)
+        : await send(prompt);
+      if (accepted) {
+        setDraft((current) => (current === draft ? "" : current));
         setAttachments((current) =>
           current.filter((item) => !attachments.includes(item)),
         );
       }
     } finally {
+      submitLock.current = false;
       setSending(false);
     }
   };
@@ -569,7 +591,9 @@ export function Chat({
               streaming={streaming}
               active={active}
               status={
-                session?.status === "approval" ? (
+                session?.status === "waiting" ? (
+                  "Waiting for your answer"
+                ) : session?.status === "approval" ? (
                   "Waiting for approval"
                 ) : session?.status === "compacting" ||
                   (lastOperation?.kind === "compaction" &&
@@ -628,7 +652,9 @@ export function Chat({
               {active ? (
                 <>
                   <span className="status-dot running" />
-                  {session?.status === "approval" ? (
+                  {session?.status === "waiting" ? (
+                    "Question pending"
+                  ) : session?.status === "approval" ? (
                     "Approval needed"
                   ) : currentTool ? (
                     <ToolLabel name={currentTool} />
@@ -649,6 +675,12 @@ export function Chat({
               )}
             </span>
             <div>
+              {controls?.goal?.persistent && (
+                <button onClick={() => setPanel(panel === "goal" ? "" : "goal")}>
+                  <Repeat2 size={14} />
+                  Persistence · {controls.goal.status}
+                </button>
+              )}
               {output && (
                 <button
                   className={showTerminal ? "selected" : ""}
@@ -707,6 +739,14 @@ export function Chat({
           notify={notify}
           waitingForTool={!!currentTool}
         />
+        {session && controls?.question && (
+          <QuestionCard
+            key={controls.question.id}
+            sessionId={session.id}
+            request={controls.question}
+            notify={notify}
+          />
+        )}
         {!!suggestions.length && (
           <div
             className="command-panel suggestions"
@@ -1019,7 +1059,29 @@ export function Chat({
                   )}
                 </button>
               )}
+              <button
+                type="button"
+                className="icon-button persistence-toggle"
+                aria-label="Persistence mode"
+                aria-pressed={persistent}
+                title={
+                  persistent
+                    ? "Persistence on: work through the task and review the result"
+                    : "Enable Persistence for the next prompt"
+                }
+                disabled={sending}
+                onClick={() => setPersistent((value) => !value)}
+              >
+                <Repeat2 size={16} />
+              </button>
               <ContextMeter {...context} limit={limit} open={openContext} />
+              <DictationButton
+                scope={session?.id || project?.id || ""}
+                platform={data.hostPlatform}
+                input={input}
+                setDraft={setDraft}
+                notify={notify}
+              />
               {active && !draft.trim() && !attachments.length ? (
                 <button
                   className="send-button stop"

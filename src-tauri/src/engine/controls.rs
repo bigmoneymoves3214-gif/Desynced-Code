@@ -8,6 +8,8 @@ pub(super) struct Queued {
     pub prompt: String,
     #[serde(default)]
     pub steer: bool,
+    #[serde(default)]
+    pub persistent: bool,
 }
 
 pub(super) struct ActiveRun {
@@ -42,7 +44,7 @@ impl Engine {
             serde_json::from_value(snapshot["queue"].clone()).map_err(|e| e.to_string())?;
         let c = &snapshot["compaction"];
         Ok(
-            json!({"revision":snapshot["revision"], "queue":queue.iter().map(|q|json!({
+            json!({"revision":snapshot["revision"], "question":snapshot["question"], "queue":queue.iter().map(|q|json!({
                 "id":q.id,"text":q.prompt.chars().take(240).collect::<String>(),"steering":q.steer
             })).collect::<Vec<_>>(), "goal":snapshot["goal"], "compaction":if c.is_null() { Value::Null } else {
                 json!({"lastMessageId":c["lastMessageId"],"beforeTokens":c["beforeTokens"],"afterTokens":c["afterTokens"],"createdAt":c["createdAt"]})
@@ -58,7 +60,18 @@ impl Engine {
             emit(sink, session, "chatControls", v);
         }
     }
+    #[cfg(test)]
     pub fn start(self: &Arc<Self>, session: String, prompt: String, sink: EventSink) -> Result<()> {
+        self.start_prompt(session, prompt, sink, false)
+    }
+
+    pub fn start_prompt(
+        self: &Arc<Self>,
+        session: String,
+        prompt: String,
+        sink: EventSink,
+        persistent: bool,
+    ) -> Result<()> {
         if prompt.trim().is_empty() || prompt.len() > 200_000 {
             return Err("Request must contain 1–200,000 bytes".into());
         }
@@ -73,6 +86,7 @@ impl Engine {
                 id: id(),
                 prompt,
                 steer: false,
+                persistent,
             });
             self.store.put("chatQueue", &session, &queue)?;
             self.changed(&session, &sink);
@@ -81,7 +95,7 @@ impl Engine {
             }
             return self.next_locked(&session, sink);
         }
-        self.start_locked(session, prompt, sink, None)
+        self.start_locked(session, prompt, sink, None, persistent)
     }
     pub fn queue_action(
         self: &Arc<Self>,
@@ -131,7 +145,13 @@ impl Engine {
         let mut queue = self.queue(sid)?;
         if !queue.is_empty() {
             let entry = queue.remove(0);
-            self.start_locked(sid.into(), entry.prompt, sink.clone(), Some(queue))?;
+            self.start_locked(
+                sid.into(),
+                entry.prompt,
+                sink.clone(),
+                Some(queue),
+                entry.persistent,
+            )?;
             self.changed(sid, &sink);
         }
         Ok(())
@@ -144,9 +164,14 @@ impl Engine {
         let _guard = self.scheduler.lock().map_err(|e| e.to_string())?;
         let mut queue = self.queue(&rt.session)?;
         let mut added = Vec::new();
+        let mut goal = None;
         queue.retain(|entry| {
             if entry.steer {
-                added.push(Message::new(&rt.session, "user", entry.prompt.clone()));
+                let message = Message::new(&rt.session, "user", entry.prompt.clone());
+                if entry.persistent && goal.is_none() {
+                    goal = Some(persistent_goal(&message));
+                }
+                added.push(message);
                 false
             } else {
                 true
@@ -156,6 +181,9 @@ impl Engine {
             return Ok(());
         }
         let mut records = vec![("chatQueue".into(), rt.session.clone(), json!(queue))];
+        if let Some(goal) = goal {
+            records.push(("goal".into(), rt.session.clone(), goal));
+        }
         for m in &added {
             records.push(("message".into(), m.id.clone(), json!(m)))
         }
@@ -251,12 +279,17 @@ impl Engine {
         if action != "pause" && !self.is_active(sid) {
             if let Err(e) = self.start_locked(
                 sid.into(),
-                format!(
-                    "Work toward the chat goal: {}",
-                    goal["text"].as_str().unwrap_or("")
-                ),
+                if goal["persistent"] == true {
+                    "Resume the persistent task and verify the remaining work.".into()
+                } else {
+                    format!(
+                        "Work toward the chat goal: {}",
+                        goal["text"].as_str().unwrap_or("")
+                    )
+                },
                 sink.clone(),
                 None,
+                false,
             ) {
                 if let Some(value) = old {
                     self.store.put("goal", sid, &value)?
@@ -269,6 +302,11 @@ impl Engine {
         self.changed(sid, &sink);
         self.chat_controls(sid)
     }
+}
+
+pub(super) fn persistent_goal(message: &Message) -> Value {
+    json!({"text":message.content.chars().take(1000).collect::<String>(),
+        "requestId":message.id,"status":"active","persistent":true})
 }
 
 #[cfg(test)]

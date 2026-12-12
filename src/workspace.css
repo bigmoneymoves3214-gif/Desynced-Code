@@ -1025,3 +1025,59 @@ a:focus-visible {
 .attachment-status { display:flex; gap:8px; align-items:center; padding:6px 0; color:var(--muted); font-size:12px; }
 .attachments { max-height:144px; overflow:auto; }
 .attachments > span { max-width:100%; overflow-wrap:anywhere; }
+
+.agent-question {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border, #ffffff18);
+  border-radius: 12px;
+  margin-bottom: 8px;
+  max-height: min(42dvh, 340px);
+  overflow: auto;
+}
+.agent-question header,
+.agent-question footer,
+.question-options label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.agent-question header > svg,
+.agent-question header > span {
+  flex: none;
+}
+.agent-question header strong {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.agent-question footer {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.question-options {
+  display: grid;
+  gap: 4px;
+}
+.question-options label {
+  cursor: pointer;
+  padding: 5px 8px;
+  border-radius: 6px;
+}
+.question-options label:has(:checked) {
+  background: #ffffff0e;
+}
+.question-options small {
+  display: block;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.question-options textarea {
+  width: 100%;
+  resize: vertical;
+}
+.persistence-toggle[aria-pressed="true"],
+.dictation-button[aria-pressed="true"] {
+  color: #f07777;
+  background: #f0777718;
+}

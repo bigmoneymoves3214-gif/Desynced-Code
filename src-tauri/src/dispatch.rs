@@ -114,7 +114,7 @@ impl Dispatch {
                 } else if event.kind == "deltaReset"
                     || event.kind == "message"
                     || event.kind == "status"
-                        && !matches!(event.data["status"].as_str(), Some("running" | "approval" | "compacting"))
+                        && !matches!(event.data["status"].as_str(), Some("running" | "approval" | "compacting" | "waiting"))
                 {
                     activity.previews.remove(&event.session_id);
                 }
@@ -266,6 +266,7 @@ impl Dispatch {
             .route("/api/chats/{id}/queue", post(queue_action))
             .route("/api/chats/{id}/effort", post(set_effort))
             .route("/api/chats/{id}/goal", post(goal_action))
+            .route("/api/chats/{id}/answer", post(answer_question))
             .route("/api/chats/{id}/history", post(history_action))
             .route("/api/chats/{id}/compact", post(compact_action))
             .route("/api/chats/{id}/link", post(link_preview))
@@ -536,6 +537,19 @@ async fn chat(State(d): State<Arc<Dispatch>>, Path(id): Path<String>) -> Respons
         )
     })())
 }
+async fn answer_question(
+    State(d): State<Arc<Dispatch>>,
+    Path(id): Path<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    result((|| {
+        d.engine.answer_question(
+            &id,
+            body["requestId"].as_str().ok_or("Missing request ID")?,
+            body.get("answers").ok_or("Missing answer decision")?,
+        )
+    })())
+}
 async fn set_effort(
     State(d): State<Arc<Dispatch>>,
     Path(id): Path<String>,
@@ -558,7 +572,7 @@ async fn prompt(
 ) -> Response {
     result((|| {
         let text = body["prompt"].as_str().unwrap_or_default();
-        d.engine.start(id.clone(), text.into(), d.sink())?;
+        d.engine.start_prompt(id.clone(), text.into(), d.sink(), body["persistent"].as_bool().unwrap_or(false))?;
         Ok(json!({"started":true,"controls":d.engine.chat_controls(&id)?}))
     })())
 }

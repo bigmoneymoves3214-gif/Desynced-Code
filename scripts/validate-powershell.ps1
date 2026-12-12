@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $failed = $false
-foreach ($name in @('hyperv-host.ps1', 'windows-guest.ps1', 'windows-computer.ps1')) {
+foreach ($name in @('hyperv-host.ps1', 'windows-guest.ps1', 'windows-computer.ps1', '../src-tauri/native/dictation.ps1')) {
     $tokens = $null; $errors = $null
     $path = Join-Path $PSScriptRoot $name
     [void][Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors)
