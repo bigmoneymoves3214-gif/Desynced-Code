@@ -1,13 +1,15 @@
 name: Validate Desynced
 on:
-  push:
-  pull_request:
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: Publish matching installers after validation
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
-  group: validate-${{ github.ref }}-${{ github.event_name == 'pull_request' && 'pr' || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: validate-${{ github.ref }}-${{ github.sha }}
 jobs:
   validate:
     timeout-minutes: 60
@@ -149,7 +151,7 @@ jobs:
   release:
     name: Publish matching installers
     needs: validate
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: inputs.publish_release && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write

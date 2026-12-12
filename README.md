@@ -71,7 +71,7 @@ Click the microphone beside Send to dictate into the draft. macOS uses Apple Spe
 
 **Dispatch** lets a paired phone send prompts to this computer's agent, follow chats, approve tools and view diffs. Enable it in Settings → Dispatch. Use the same Wi-Fi or a private VPN while away; keep Desynced open and the computer awake. See [Dispatch setup](docs/DISPATCH.md).
 
-For Windows downloads, prerequisites and installation, see [Install Desynced on Windows](docs/WINDOWS-INSTALL.md). Every successful Windows CI run produces EXE/MSI installers and SHA-256 checksums under the `Desynced-windows-x64` artifact.
+For Windows downloads, prerequisites and installation, see [Install Desynced on Windows](docs/WINDOWS-INSTALL.md). The manual Windows validation workflow produces EXE/MSI installers and SHA-256 checksums under the `Desynced-windows-x64` artifact.
 
 ```sh
 npm run build
@@ -87,7 +87,7 @@ For a faster local macOS development bundle:
 npm run desktop:build -- --debug --bundles app,dmg
 ```
 
-Artifacts are under `src-tauri/target/{debug,release}/bundle/`. The build script selects a macOS-compatible UTF-8 locale for installer helpers. A local unsigned package is not a signed production release. A successful main-branch CI run publishes matching Windows EXE/MSI and Apple Silicon Mac DMG installers with checksums. Publication waits for both platform jobs; packages are not publisher-signed or notarized.
+Artifacts are under `src-tauri/target/{debug,release}/bundle/`. The build script selects a macOS-compatible UTF-8 locale for installer helpers. A local unsigned package is not a signed production release. Build and validate installers locally by default, then upload the matching Windows EXE/MSI and Apple Silicon Mac DMG with SHA-256 checksums and build provenance. GitHub Actions validation runs only when manually requested. Packages are not publisher-signed or notarized.
 
 Local HTTP/MCP fixtures test protocol contracts without contacting model providers. They are under `tests/fixtures/` and are never connected automatically or used to generate fake product history. Passing fixtures do not establish compatibility with every live provider/model/server.
 
