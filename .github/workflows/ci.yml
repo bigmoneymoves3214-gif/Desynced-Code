@@ -99,12 +99,12 @@ jobs:
       - name: Install Apple Silicon compilation target
         if: runner.os == 'macOS'
         run: rustup target add aarch64-apple-darwin
-      - name: Build Mac app and DMG
+      - name: Build Mac app
         if: runner.os == 'macOS'
         env:
           DESYNCED_RUNTIME_ARCH: arm64
           APPLE_SIGNING_IDENTITY: '-'
-        run: npm run desktop:build -- --bundles app,dmg --target aarch64-apple-darwin
+        run: npm run desktop:build -- --bundles app --target aarch64-apple-darwin
       - name: Verify Mac app and bundled runtime architectures
         if: runner.os == 'macOS'
         run: |
@@ -112,6 +112,29 @@ jobs:
           test "$(lipo -archs "$app/Contents/MacOS/desynced")" = arm64
           test "$(lipo -archs "$app/Contents/Resources/resources/uc/node")" = arm64
           codesign --verify --deep --strict "$app"
+      - name: Create Mac disk image
+        if: runner.os == 'macOS'
+        run: |
+          bundle=src-tauri/target/aarch64-apple-darwin/release/bundle
+          app="$bundle/macos/Desynced.app"
+          version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")
+          stage=$(mktemp -d)
+          trap 'rm -rf "$stage"; rm -f "$stage.log"' EXIT
+          ditto "$app" "$stage/Desynced.app"
+          ln -s /Applications "$stage/Applications"
+          mkdir -p "$bundle/dmg"
+          image="$bundle/dmg/Desynced_${version}_aarch64.dmg"
+          # Create the final image directly without mounting a writable intermediate image.
+          for attempt in 1 2 3; do
+            if hdiutil create -ov -srcfolder "$stage" -volname Desynced -fs HFS+ -format UDZO "$image" > "$stage.log" 2>&1; then
+              cat "$stage.log"
+              rm -f "$stage.log"
+              exit 0
+            fi
+            cat "$stage.log"
+            if [[ $attempt == 3 ]] || ! grep -Fq 'Resource busy' "$stage.log"; then exit 1; fi
+            sleep $((attempt * 5))
+          done
       - name: Verify Mac disk image
         if: runner.os == 'macOS'
         run: hdiutil verify src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
