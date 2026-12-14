@@ -670,3 +670,50 @@ async fn queued_persistence_asks_for_review_before_completing() {
         "completed"
     );
 }
+
+#[tokio::test]
+async fn denied_web_search_returns_to_the_same_turn_without_sending_the_query() {
+    let (_dir, engine, mut requests) = setup();
+    engine
+        .store
+        .put("setting", "permissionMode", &"ask")
+        .unwrap();
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let sink: EventSink = Arc::new(move |event| {
+        if event.kind == "approval" {
+            tx.send(event.data).unwrap();
+        }
+    });
+    engine
+        .start("s".into(), "Look up Tokio".into(), sink)
+        .unwrap();
+    let (messages, tools, response) = request(&mut requests).await;
+    assert!(tools.iter().any(|schema| schema.name == "web_search"));
+    assert!(messages[0].content.contains("web_search"));
+    response
+        .send(Completion {
+            calls: vec![ToolCall {
+                id: "search".into(),
+                name: "web_search".into(),
+                arguments: json!({"query":"tokio tutorial"}),
+                provider_data: None,
+            }],
+            ..Default::default()
+        })
+        .unwrap();
+    let approval = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(approval["arguments"], json!({"query":"tokio tutorial"}));
+    engine
+        .approvals
+        .resolve(approval["id"].as_str().unwrap(), false)
+        .unwrap();
+    let (messages, _, response) = request(&mut requests).await;
+    let result = messages.last().unwrap();
+    assert_eq!(result.tool_call_id.as_deref(), Some("search"));
+    assert!(result.content.contains("not approved"));
+    response.send(answer("Search declined.")).unwrap();
+    idle(&engine).await;
+}

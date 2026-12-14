@@ -122,3 +122,38 @@ it("keeps screenshots in the run but separates real steering messages and follow
     groupTranscript([user, first], true)[1].id,
   );
 });
+
+it("shows the web query and linked sources without rendering markup from results", () => {
+  const search = {
+    ...first,
+    toolCalls: [
+      { id: "web", name: "web_search", arguments: { query: "Tokio docs" } },
+    ],
+  };
+  const results = [
+    {
+      title: "Tutorial",
+      url: "https://tokio.rs/tokio/tutorial",
+      snippet: "<b>untrusted</b>",
+    },
+    { title: "Unsafe", url: "javascript:alert(1)" },
+    { title: "File", url: "file:///tmp/local" },
+  ];
+  const { container } = render(
+    <ChatTranscript
+      {...props}
+      messages={[user, search, final]}
+      toolResults={new Map([["web", { result: { results } }]])}
+    />,
+  );
+  fireEvent.click(container.querySelector(".run-activity > summary")!);
+  fireEvent.click(screen.getByText("Tokio docs"));
+  expect(screen.getByRole("link", { name: "Tutorial" })).toHaveAttribute(
+    "href",
+    results[0].url,
+  );
+  expect(screen.getByText("tokio.rs")).toBeVisible();
+  expect(screen.getByText("<b>untrusted</b>")).toBeVisible();
+  expect(screen.queryByText("Unsafe")).toBeNull();
+  expect(screen.queryByText("File")).toBeNull();
+});

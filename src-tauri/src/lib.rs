@@ -30,6 +30,7 @@ pub mod store;
 pub mod tools;
 pub mod types;
 pub mod vm;
+mod web_search;
 pub mod workflows;
 #[cfg(feature = "desktop")]
 pub use desktop::run;

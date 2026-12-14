@@ -267,3 +267,22 @@ it("answers a multipart question without sending or replacing the composer draft
   await waitFor(() => expect(mock.api).toHaveBeenCalledWith("chat.answer", { id: "s", requestId: "question", answers: ["First", "Keep it read only"] }));
   expect(draft).toHaveValue("Unsent note");
 });
+it("names the search service and shows the query before approval", async () => {
+  await openChat();
+  await act(async () => {
+    emit("approval", {
+      id: "web",
+      tool: "web_search",
+      arguments: { query: "Tokio official tutorial" },
+    });
+  });
+  expect(screen.getByText(/Sends this query to Exa/)).toBeVisible();
+  expect(screen.getByText(/Tokio official tutorial/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Deny" }));
+  await waitFor(() =>
+    expect(mock.api).toHaveBeenCalledWith("approval.resolve", {
+      id: "web",
+      approved: false,
+    }),
+  );
+});

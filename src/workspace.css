@@ -633,6 +633,21 @@ a:focus-visible {
   opacity: 1;
 }
 
+.web-sources {
+  color: var(--muted);
+  margin: 6px 0 12px;
+  padding: 0 0 0 26px;
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.web-sources li + li {
+  margin-top: 10px;
+}
+.web-sources span {
+  font-size: 11px;
+}
+.web-sources .chat-link,
 .markdown .chat-link {
   display: inline;
   padding: 0;
@@ -647,6 +662,7 @@ a:focus-visible {
   overflow-wrap: anywhere;
   cursor: pointer;
 }
+.web-sources .chat-link:hover,
 .markdown .chat-link:hover {
   text-decoration-color: currentColor;
 }

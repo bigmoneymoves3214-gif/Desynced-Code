@@ -5,6 +5,7 @@ import { ProviderIcon } from "./ProviderIcon";
 import { ChatHistory } from "./ChatHistory";
 import { ToolLabel } from "./McpBrand";
 import { EditPreview } from "./EditPreview";
+import { WebSearchResults } from "./WebSearchResults";
 import { Markdown } from "./Markdown";
 import { Check, X, Square, LoaderCircle, ChevronDown } from "../lib/icons";
 
@@ -144,16 +145,25 @@ export function ChatTranscript({
                       <ToolLabel name={t.name} />
                     </span>
                     <code>
-                      {typeof t.arguments.path === "string"
-                        ? t.arguments.path
-                        : typeof t.arguments.command === "string"
-                          ? t.arguments.command.slice(0, 90)
-                          : ""}
+                      {t.name === "web_search" &&
+                      typeof t.arguments.query === "string"
+                        ? t.arguments.query
+                        : typeof t.arguments.path === "string"
+                          ? t.arguments.path
+                          : typeof t.arguments.command === "string"
+                            ? t.arguments.command.slice(0, 90)
+                            : ""}
                     </code>
                     <ChevronDown size={13} />
                   </summary>
-                  <pre>{JSON.stringify(t.arguments, null, 2)}</pre>
-                  {result && <pre>{toolResultText(result.result)}</pre>}
+                  {t.name === "web_search" && Array.isArray(value?.results) ? (
+                    <WebSearchResults results={value.results} notify={notify} />
+                  ) : (
+                    <>
+                      <pre>{JSON.stringify(t.arguments, null, 2)}</pre>
+                      {result && <pre>{toolResultText(result.result)}</pre>}
+                    </>
+                  )}
                 </details>
               );
             })}

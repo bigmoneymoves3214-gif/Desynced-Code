@@ -1370,18 +1370,24 @@ export default function App() {
           <div className="form">
             <div className="approval-tool">
               <span>
-                <TerminalSquare size={20} />
+                {approval.tool === "web_search" ? (
+                  <Search size={20} />
+                ) : (
+                  <TerminalSquare size={20} />
+                )}
               </span>
               <div>
                 <strong>
                   <ToolLabel name={approval.tool} />
                 </strong>
                 <p>
-                  {["execute_command"].includes(approval.tool)
-                    ? "Runs on your computer outside an OS sandbox."
-                    : approval.tool.startsWith("mcp__")
-                      ? "Uses an external MCP server with its own access."
-                      : "Changes files in the selected workspace."}
+                  {approval.tool === "web_search"
+                    ? "Sends this query to Exa for a public web search."
+                    : approval.tool === "execute_command"
+                      ? "Runs on your computer outside an OS sandbox."
+                      : approval.tool.startsWith("mcp__")
+                        ? "Uses an external MCP server with its own access."
+                        : "Changes files in the selected workspace."}
                 </p>
               </div>
             </div>
@@ -1389,8 +1395,9 @@ export default function App() {
               {JSON.stringify(approval.arguments, null, 2)}
             </pre>
             <p className="fineprint">
-              Approval applies only to this tool call. Review paths, commands
-              and content before continuing.
+              {approval.tool === "web_search"
+                ? "Check for private information. Approval applies only to this search."
+                : "Approval applies only to this tool call. Review paths, commands and content before continuing."}
             </p>
             <div className="modal-actions">
               <button

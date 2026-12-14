@@ -31,6 +31,12 @@ The browser preview cannot access credentials, execute agents or manipulate loca
 
 Keys are stored with `keyring` in macOS Keychain or Windows Credential Manager. There is no plaintext fallback. A missing/locked/unavailable credential store is an error, not a reason to save the secret elsewhere. No provider credentials are bundled.
 
+## Web search
+
+Ask a tool-capable model to search the web, for example “Find the official Tokio tutorial and link it.” In a regular chat, including Dispatch, the agent can call `web_search` without configuring an MCP server or search API key. Expand the search in chat activity to see sources. Guest-bound and text-only sessions do not expose this tool.
+
+Desynced sends the search query to [Exa’s hosted search endpoint](https://exa.ai/docs/get-started/exa-mcp) after approval. Bypass Permissions skips this confirmation. Check the query for private information before approving it. The tool returns up to five titles, links and snippets. It does not open pages, use browser cookies or attach your chat or files to the request. Search results go to the selected model as tool output. If Exa rate-limits the search, the tool reports that to the agent.
+
 ## What works
 
 - [Local Codex and Claude Code chat discovery](docs/EXTERNAL-CHATS.md), a separate other-apps section, offline previews and explicit continuation in a Desynced copy.

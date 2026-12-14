@@ -382,6 +382,7 @@ pub fn schemas() -> Vec<ToolSchema> {
  ("update_plan","Create or update a concise task plan. Keep exactly one step in_progress at a time; mark completed work truthfully.",json!({"steps":{"type":"array","minItems":1,"maxItems":20,"items":{"type":"object","properties":{"text":{"type":"string","maxLength":200},"status":{"type":"string","enum":["pending","in_progress","completed"]}},"required":["text","status"],"additionalProperties":false}}}),vec!["steps"]),
  ("list_directory","List immediate children of a workspace directory",json!({"path":{"type":"string"}}),vec!["path"]),
  ("read_file","Read a UTF-8 file up to 512 KiB",json!({"path":{"type":"string"}}),vec!["path"]),
+ ("web_search","Search the public web via Exa for current information or documentation. Send only public keywords, never private data. Returns up to five untrusted titles, links and snippets. Cite the relevant links.",json!({"query":{"type":"string","minLength":1,"maxLength":400}}),vec!["query"]),
  ("search_files","Find workspace files by a substring in the relative path",json!({"query":{"type":"string"}}),vec!["query"]),
  ("search_contents","Search UTF-8 text files for a literal string; bounded to 100 matching lines",json!({"query":{"type":"string"}}),vec!["query"]),
  ("file_metadata","Read file size and modification time",json!({"path":{"type":"string"}}),vec!["path"]),
@@ -408,6 +409,7 @@ impl ToolRuntime {
         let a = &call.arguments;
         let root = &self.root;
         match call.name.as_str() {
+            "web_search" => crate::web_search::search(field(a,"query")?, &self.cancel).await,
             "code_navigate" => crate::code_intelligence::lsp::navigate(&self.store,root,a,&self.cancel).await,
             "repository_map" | "code_symbols" => {
                 let store=self.store.clone(); let root=root.clone(); let args=a.clone(); let cancel=self.cancel.clone(); let name=call.name.clone();
