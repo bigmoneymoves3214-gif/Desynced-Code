@@ -20,6 +20,7 @@ import { ProviderIcon } from "./ProviderIcon";
 import { SkillPicker } from "./SkillPicker";
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -62,6 +63,19 @@ import type {
 import { api, isRunning, native } from "../lib/api";
 import { Mark, Badge } from "./ui";
 import { TerminalOutput } from "./Terminal";
+
+// Message snapshots are immutable. Appending one message should not parse
+// every prior command log again, or retain old chats after navigation.
+const parsedResults = new WeakMap<Message, Record<string, unknown>>();
+function parsedToolResult(message: Message) {
+  let entry = parsedResults.get(message);
+  if (!entry) {
+    entry = { result: JSON.parse(message.content) };
+    parsedResults.set(message, entry);
+  }
+  return entry;
+}
+
 export function Chat({
   data,
   project,
@@ -153,7 +167,7 @@ export function Chat({
     draft !== dismissedDraft && /^\/[a-z]*$/.test(draft)
       ? commands.filter(([name]) => name.startsWith(draft.slice(1)))
       : [];
-  const bottom = useRef<HTMLDivElement>(null),
+  const conversation = useRef<HTMLDivElement>(null),
     input = useRef<HTMLTextAreaElement>(null),
     files = useRef<HTMLInputElement>(null),
     folders = useRef<HTMLInputElement>(null),
@@ -193,11 +207,14 @@ export function Chat({
     lastOperation?.kind === "toolStart"
       ? String(lastOperation.data.name || "")
       : "";
-  const output = events
-    .filter((e) => e.kind === "terminal")
-    .map((e) => String(e.data.text || ""))
-    .join("")
-    .slice(-100000);
+  const output = useMemo(() => {
+    let tail = "";
+    for (let i = events.length - 1; i >= 0 && tail.length < 100000; i--) {
+      if (events[i].kind === "terminal")
+        tail = String(events[i].data.text || "").slice(-100000) + tail;
+    }
+    return tail.slice(-100000);
+  }, [events]);
   const context = useMemo(
     () =>
       contextUsage(
@@ -214,13 +231,33 @@ export function Chat({
   const limit = provider?.config.capabilities.contextWindow;
   const followTail = useRef(true);
   const viewport = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  const [showJump, setShowJump] = useState(false);
+  function jumpToLatest() {
     followTail.current = true;
+    setShowJump(false);
+    if (viewport.current) viewport.current.scrollTop = viewport.current.scrollHeight;
+  }
+  useLayoutEffect(() => {
+    jumpToLatest();
   }, [session?.id]);
-  useEffect(() => {
-    if (followTail.current && viewport.current)
-      viewport.current.scrollTop = viewport.current.scrollHeight;
-  }, [messages.length, streaming, session?.id]);
+  useLayoutEffect(() => {
+    const el = viewport.current;
+    const content = conversation.current;
+    if (!el || !content) return;
+    function resize() {
+      if (!el) return;
+      if (followTail.current) el.scrollTop = el.scrollHeight;
+      else if (el.scrollHeight - el.clientHeight - el.scrollTop <= 2)
+        jumpToLatest();
+      else setShowJump(true);
+    }
+    resize();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(resize);
+    observer.observe(el);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [hasMessages, session?.id]);
   useEffect(() => {
     setAttachments([]);
     setShowTerminal(false);
@@ -509,22 +546,24 @@ export function Chat({
       setSending(false);
     }
   };
-  const toolResults = useMemo(() => {
+  const savedResults = useMemo(() => {
     const results = new Map<string, Record<string, unknown>>();
     for (const message of messages.filter(
       (m) => m.role === "tool" && m.toolCallId,
     )) {
       try {
-        results.set(message.toolCallId!, {
-          result: JSON.parse(message.content),
-        });
+        results.set(message.toolCallId!, parsedToolResult(message));
       } catch {}
     }
+    return results;
+  }, [messages]);
+  const toolResults = useMemo(() => {
+    const results = new Map(savedResults);
     for (const event of events.filter((e) => e.kind === "toolEnd")) {
       results.set(String(event.data.id), event.data);
     }
     return results;
-  }, [messages, events]);
+  }, [savedResults, events]);
 
   return (
     <div
@@ -550,10 +589,17 @@ export function Chat({
       <div
         className="conversation-scroll"
         ref={viewport}
+        onClickCapture={(e) => {
+          // Opening a disclosure should reveal it in place, even at the tail.
+          const details = (e.target as Element).closest("summary")?.parentElement;
+          if (details instanceof HTMLDetailsElement && !details.open)
+            followTail.current = false;
+        }}
         onScroll={(e) => {
           const el = e.currentTarget;
           followTail.current =
-            el.scrollHeight - el.scrollTop - el.clientHeight < 64;
+            el.scrollHeight - el.scrollTop - el.clientHeight <= 2;
+          setShowJump(!followTail.current);
         }}
       >
         {!hasMessages ? (
@@ -584,7 +630,7 @@ export function Chat({
             )}
           </div>
         ) : (
-          <div className="conversation">
+          <div className="conversation" ref={conversation}>
             <ChatTranscript
               messages={messages}
               fallbackChanges={remote}
@@ -641,11 +687,20 @@ export function Chat({
                   <span>{String(e.data.message)}</span>
                 </div>
               ))}
-            <div ref={bottom} />
           </div>
         )}
       </div>
       <div className="composer-region">
+        {hasMessages && showJump && (
+          <button
+            className="jump-to-latest"
+            aria-label="Jump to latest"
+            title="Jump to latest"
+            onClick={jumpToLatest}
+          >
+            <ChevronDown size={18} />
+          </button>
+        )}
         {hasMessages && (
           <div className="conversation-status">
             <span>

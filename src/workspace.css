@@ -236,7 +236,34 @@ a:focus-visible {
   max-width: 860px;
 }
 .composer-region {
+  position: relative;
   padding: 12px clamp(12px, 3vw, 32px) 8px;
+}
+.conversation {
+  flex: none;
+}
+.stream-plain {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.jump-to-latest {
+  position: absolute;
+  z-index: 2;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  background: var(--raised);
+  color: #eee;
+  border: 1px solid #555;
+  border-radius: 50%;
+  box-shadow: 0 2px 8px #0006;
+}
+.jump-to-latest:hover {
+  background: #414141;
 }
 .composer,
 .composer.active {
@@ -992,7 +1019,6 @@ a:focus-visible {
 .run-step .tool-call pre {
   max-height: 320px;
   overflow: auto;
-  overscroll-behavior: contain;
 }
 .activity-note {
   color: var(--muted);

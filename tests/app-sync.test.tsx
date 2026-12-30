@@ -109,6 +109,59 @@ async function openChat() {
     await screen.findByRole("button", { name: "Review fixture" }),
   );
 }
+it("batches stream fragments and discards pending previews on reset and completion", async () => {
+  await openChat();
+  await act(async () => {
+    emit("message", message("u", "user", "Review files"));
+    emit("status", { status: "running" });
+    emit("delta", { text: "Discard me" });
+    emit("deltaReset", {});
+    emit("delta", { text: "Reviewing " });
+    emit("delta", { text: "files" });
+  });
+  await screen.findByText("Reviewing files");
+  await act(async () => {
+    emit("delta", { text: "stale preview" });
+    emit("message", message("a", "assistant", "Finished reviewing"));
+    emit("status", { status: "completed" });
+    await new Promise((resolve) => setTimeout(resolve, 80));
+  });
+  expect(screen.getByText("Finished reviewing")).toBeVisible();
+  expect(screen.queryByText(/stale preview|Discard me|Reviewing files/)).toBeNull();
+});
+
+it("preserves a reader's position and resumes following after Jump to latest", async () => {
+  let resize!: () => void;
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(callback: () => void) { resize = callback; }
+    observe() {}
+    disconnect() {}
+  });
+  try {
+    await openChat();
+    await act(async () => emit("message", message("u", "user", "Read this log")));
+    const viewport = document.querySelector<HTMLElement>(".conversation-scroll")!;
+    let height = 1200;
+    Object.defineProperties(viewport, {
+      scrollHeight: { get: () => height },
+      clientHeight: { value: 400 },
+    });
+    viewport.scrollTop = 775;
+    fireEvent.scroll(viewport);
+    height += 300;
+    act(() => resize());
+    expect(viewport.scrollTop).toBe(775);
+    fireEvent.click(screen.getByRole("button", { name: "Jump to latest" }));
+    expect(viewport.scrollTop).toBe(height);
+    height += 300;
+    act(() => resize());
+    expect(viewport.scrollTop).toBe(height);
+    expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it("keeps live messages and activity when an older history snapshot finishes loading", async () => {
   const history = deferred<Message[]>();
   const activity = deferred<AgentEvent[]>();
@@ -193,6 +246,7 @@ it("keeps new edit cards when an older workspace refresh finishes", async () => 
       : base(action, payload),
   );
   await openChat();
+  fireEvent.click(await screen.findByText(/Activity · 1 step/));
   await screen.findByText("Editing the fixture");
   const refresh = deferred<unknown>();
   mock.api.mockImplementation((action: string) =>

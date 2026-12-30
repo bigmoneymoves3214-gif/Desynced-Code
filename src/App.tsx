@@ -255,6 +255,25 @@ export default function App() {
   useEffect(() => {
     if (!native) return;
     let disposed = false;
+    // Coalesce token bursts across sessions. A reset or final message must
+    // also discard any text that hasn't reached React yet.
+    const chunks = new Map<string, string>();
+    let flushTimer: ReturnType<typeof setTimeout> | undefined;
+    function clearStream(id: string) {
+      chunks.delete(id);
+      setStreams((old) => (old[id] ? { ...old, [id]: "" } : old));
+    }
+    function flushStreams() {
+      flushTimer = undefined;
+      if (!chunks.size) return;
+      const batch = [...chunks];
+      chunks.clear();
+      setStreams((old) => {
+        const next = { ...old };
+        for (const [id, text] of batch) next[id] = (old[id] || "") + text;
+        return next;
+      });
+    }
     const promise = listen<AgentEvent>("agent-event", ({ payload: e }) => {
       if (disposed) return;
       if (e.kind === "dispatchChanged") {
@@ -274,14 +293,15 @@ export default function App() {
         return;
       }
       if (e.kind === "deltaReset") {
-        setStreams((old) => ({ ...old, [e.sessionId]: "" }));
+        clearStream(e.sessionId);
         return;
       }
       if (e.kind === "delta") {
-        setStreams((s) => ({
-          ...s,
-          [e.sessionId]: (s[e.sessionId] || "") + String(e.data.text || ""),
-        }));
+        chunks.set(
+          e.sessionId,
+          (chunks.get(e.sessionId) || "") + String(e.data.text || ""),
+        );
+        flushTimer ??= setTimeout(flushStreams, 50);
         return;
       }
       setEvents((all) => ({
@@ -309,8 +329,7 @@ export default function App() {
         });
       if (e.kind === "message") {
         const m = e.data as unknown as Message;
-        if (m.role === "assistant")
-          setStreams((s) => ({ ...s, [e.sessionId]: "" }));
+        if (m.role === "assistant") clearStream(e.sessionId);
         if (currentRef.current === e.sessionId)
           setMessages((ms) =>
             ms.some((x) => x.id === m.id) ? ms : [...ms, m],
@@ -324,7 +343,7 @@ export default function App() {
           ),
         }));
         if (!isRunning(String(e.data.status))) {
-          setStreams((s) => ({ ...s, [e.sessionId]: "" }));
+          clearStream(e.sessionId);
           void refresh().catch((x) => notify(String(x), true));
         }
       }
@@ -364,6 +383,7 @@ export default function App() {
     });
     return () => {
       disposed = true;
+      clearTimeout(flushTimer);
       void promise.then((unlisten) => unlisten());
     };
   }, [refresh, notify]);

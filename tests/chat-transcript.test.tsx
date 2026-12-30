@@ -54,19 +54,26 @@ const props = {
   streaming: "",
   status: "Working…",
 };
-it("groups tool steps under one model heading and keeps the final answer outside collapsed activity", () => {
+it("defers tool steps and logs while keeping the final answer outside collapsed activity", async () => {
   const { container } = render(
     <ChatTranscript {...props} messages={[user, first, second, final]} />,
   );
   expect(screen.getAllByText("deepseek-chat")).toHaveLength(1);
   const activity = container.querySelector(".run-activity")!;
   expect(activity).not.toHaveAttribute("open");
-  expect(activity).toHaveTextContent("npm test");
+  expect(activity.querySelector(".run-step")).toBeNull();
   expect(container.querySelector(".final-answer")).toHaveTextContent(
     "Fixed and tested.",
   );
   expect(screen.getByText("Branch chat")).toBeVisible();
+  fireEvent.click(activity.querySelector("summary")!);
+  await screen.findByText("npm test");
   expect(container.querySelectorAll(".run-step")).toHaveLength(2);
+  expect(activity.querySelector("pre")).toBeNull();
+  fireEvent.click(screen.getByText("npm test"));
+  await waitFor(() => expect(activity.querySelector("pre")).toHaveTextContent("npm test"));
+  fireEvent.click(activity.querySelector("summary")!);
+  await waitFor(() => expect(activity.querySelector(".run-step")).toBeNull());
 });
 it("keeps the active run and expanded activity mounted when a streamed answer arrives", () => {
   const { container, rerender } = render(
@@ -123,7 +130,7 @@ it("keeps screenshots in the run but separates real steering messages and follow
   );
 });
 
-it("shows the web query and linked sources without rendering markup from results", () => {
+it("shows the web query and linked sources without rendering markup from results", async () => {
   const search = {
     ...first,
     toolCalls: [
@@ -147,7 +154,8 @@ it("shows the web query and linked sources without rendering markup from results
     />,
   );
   fireEvent.click(container.querySelector(".run-activity > summary")!);
-  fireEvent.click(screen.getByText("Tokio docs"));
+  fireEvent.click(await screen.findByText("Tokio docs"));
+  await screen.findByRole("link", { name: "Tutorial" });
   expect(screen.getByRole("link", { name: "Tutorial" })).toHaveAttribute(
     "href",
     results[0].url,
