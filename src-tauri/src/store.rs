@@ -99,12 +99,13 @@ impl Store {
         tx.commit().map_err(|e| e.to_string())
     }
     pub fn list<T: DeserializeOwned>(&self, kind: &str) -> Result<Vec<T>> {
+        self.query_records("SELECT body FROM records WHERE kind=?1 ORDER BY rowid", kind)
+    }
+    fn query_records<T: DeserializeOwned>(&self, sql: &str, key: &str) -> Result<Vec<T>> {
         let db = self.db.lock().map_err(|e| e.to_string())?;
-        let mut stmt = db
-            .prepare("SELECT body FROM records WHERE kind=?1 ORDER BY rowid")
-            .map_err(|e| e.to_string())?;
+        let mut stmt = db.prepare(sql).map_err(|e| e.to_string())?;
         let rows = stmt
-            .query_map([kind], |r| r.get::<_, String>(0))
+            .query_map([key], |r| r.get::<_, String>(0))
             .map_err(|e| e.to_string())?;
         rows.map(|r| {
             serde_json::from_str(&r.map_err(|e| e.to_string())?).map_err(|e| e.to_string())
@@ -148,11 +149,11 @@ impl Store {
         Ok(())
     }
     pub fn messages(&self, session: &str) -> Result<Vec<Message>> {
-        Ok(self
-            .list::<Message>("message")?
-            .into_iter()
-            .filter(|m| m.session_id == session)
-            .collect())
+        // Use message_session before deserializing potentially large tool logs.
+        self.query_records(
+            "SELECT body FROM records WHERE kind='message' AND json_extract(body,'$.sessionId')=?1 ORDER BY rowid",
+            session,
+        )
     }
     /// Bounded phone transcript, including activity but excluding images and provider state.
     pub fn dispatch_messages(&self, session: &str) -> Result<Vec<serde_json::Value>> {
@@ -235,17 +236,16 @@ impl Store {
         Ok(())
     }
     pub fn events(&self, session: &str) -> Result<Vec<AgentEvent>> {
-        let db = self.db.lock().map_err(|e| e.to_string())?;
-        let mut stmt = db
-            .prepare("SELECT body FROM audit WHERE session=?1 ORDER BY id")
-            .map_err(|e| e.to_string())?;
-        let rows = stmt
-            .query_map([session], |r| r.get::<_, String>(0))
-            .map_err(|e| e.to_string())?;
-        rows.map(|r| {
-            serde_json::from_str(&r.map_err(|e| e.to_string())?).map_err(|e| e.to_string())
-        })
-        .collect()
+        self.query_records("SELECT body FROM audit WHERE session=?1 ORDER BY id", session)
+    }
+    pub fn recent_events(&self, session: &str) -> Result<Vec<AgentEvent>> {
+        // The desktop merges only the last 500 events with live updates.
+        let mut events = self.query_records(
+            "SELECT body FROM audit WHERE session=?1 ORDER BY id DESC LIMIT 500",
+            session,
+        )?;
+        events.reverse();
+        Ok(events)
     }
     pub fn index(&self, title: &str, body: &str, source: &str, version: &str) -> Result<()> {
         let mut db = self.db.lock().map_err(|e| e.to_string())?;
@@ -300,6 +300,33 @@ fn knowledge_chunks(body: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn desktop_history_loads_only_this_chat_and_its_recent_activity() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        for text in ["first", "second"] {
+            let m = Message::new("s", "user", text.into());
+            store.put("message", &m.id, &m).unwrap();
+        }
+        // A different chat's incompatible record should never be decoded.
+        store.put("message", "other", &serde_json::json!({"sessionId":"other"})).unwrap();
+        let messages = store.messages("s").unwrap();
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[0].content, "first");
+        assert_eq!(messages[1].content, "second");
+        for i in 0..505 {
+            store.audit(&AgentEvent {
+                session_id: "s".into(),
+                kind: "iteration".into(),
+                data: serde_json::Value::Null,
+                created_at: i,
+            }).unwrap();
+        }
+        let recent = store.recent_events("s").unwrap();
+        assert_eq!(recent.len(), 500);
+        assert_eq!(recent[0].created_at, 5);
+        assert_eq!(recent[499].created_at, 504);
+        assert_eq!(store.events("s").unwrap().len(), 505);
+    }
     #[test]
     fn rebrand_migrates_database_without_overwriting_existing_data() {
         let d = tempfile::tempdir().unwrap();

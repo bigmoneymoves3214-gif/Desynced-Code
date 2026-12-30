@@ -74,7 +74,7 @@ if let Some(pid)=payload["providerId"].as_str(){let p:ProviderConfig=store.get("
  "chat.effort"=>Ok(json!(engine.set_effort(string(&payload,"id")?,&payload["reasoningEffort"])?)),
  "session.delete"=>{let id=string(&payload,"id")?;idle(engine,id)?;if store.list::<Change>("change")?.iter().any(|c|c.session_id==id&&c.status=="pending"){return Err("Review pending file changes before deleting this session".into())}for m in store.messages(id)?{store.delete("message",&m.id)?;store.delete("providerContinuation",&m.id)?;}store.delete("session",id)?;Ok(json!(true))},
  "session.messages"=>Ok(json!(store.messages(string(&payload,"id")?)?)),
- "session.events"=>Ok(json!(store.events(string(&payload,"id")?)?)),
+ "session.events"=>Ok(json!(store.recent_events(string(&payload,"id")?)?)),
  "link.open"=>{use tauri_plugin_opener::OpenerExt;let href=string(&payload,"href")?;
     if let Ok(url)=reqwest::Url::parse(href){if matches!(url.scheme(),"https"|"http")&&url.host_str().is_some(){app.opener().open_url(url.to_string(),None::<&str>).map_err(|e|e.to_string())?;return Ok(Value::Null)}}
     let path=crate::chat_links::resolve(store,string(&payload,"projectId")?,href)?;

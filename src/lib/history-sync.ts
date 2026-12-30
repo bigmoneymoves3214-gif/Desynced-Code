@@ -14,6 +14,9 @@ export function mergeHistoryMessages(snapshot: Message[], live: Message[]) {
   ];
 }
 export function mergeHistoryEvents(snapshot: AgentEvent[], live: AgentEvent[]) {
+  // Most loads have no concurrent events. Avoid serializing large tool results
+  // just to populate a deduplication map that will never be consulted.
+  if (!live.length) return snapshot.slice(-500);
   const counts = new Map<string, number>();
   const key = (event: AgentEvent) =>
     JSON.stringify([event.sessionId, event.kind, event.createdAt, event.data]);
