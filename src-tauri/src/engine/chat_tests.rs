@@ -255,6 +255,70 @@ async fn manual_compaction_preserves_transcript_and_applies_checkpoint_to_next_r
     idle(&e).await;
 }
 #[tokio::test]
+async fn compaction_retries_reasoning_only_output_without_replaying_private_state() {
+    let (_dir, e, mut rx) = setup();
+    compaction_history(&e);
+    let engine = e.clone();
+    let task = tokio::spawn(async move { engine.compact("s", Arc::new(|_| {})).await });
+    let (first, _, reply) = request(&mut rx).await;
+    reply
+        .send(Completion {
+            continuation: Some("private reasoning".into()),
+            ..answer("  ")
+        })
+        .unwrap();
+    let (retry, tools, reply) = request(&mut rx).await;
+    assert!(tools.is_empty());
+    assert_ne!(retry[0].content, first[0].content);
+    assert_eq!(retry[1].content, first[1].content);
+    assert!(retry.iter().all(|m| m.continuation.is_none()));
+    reply
+        .send(answer("Tests passed. Review src/model.rs."))
+        .unwrap();
+    assert_eq!(task.await.unwrap().unwrap()["compacted"], true);
+    let saved = e.store.get::<Value>("compaction", "s").unwrap();
+    assert_eq!(saved["summary"], "Tests passed. Review src/model.rs.");
+}
+
+#[tokio::test]
+async fn automatic_compaction_survives_repeated_unusable_summaries() {
+    let (_dir, e, mut rx) = setup();
+    let original = compaction_history(&e);
+    let mut config: ProviderConfig = e.store.get("provider", "test").unwrap();
+    config.capabilities.context_window = 24000;
+    config.capabilities.max_output = 1024;
+    e.store.put("provider", "test", &config).unwrap();
+    let task = "Continue debugging src/model.rs without changing the API.";
+    e.start("s".into(), task.into(), Arc::new(|_| {})).unwrap();
+    for invalid in [answer(""), ask_fixture()] {
+        let (_, tools, reply) = request(&mut rx).await;
+        assert!(tools.is_empty());
+        reply.send(invalid).unwrap();
+    }
+    let (context, tools, reply) = request(&mut rx).await;
+    assert!(!tools.is_empty());
+    assert_eq!(context.last().unwrap().content, task);
+    assert!(context[1].content.contains("Task 0"));
+    assert!(context.iter().all(|m| m.tool_calls.is_empty()));
+    assert!(
+        context_bytes(&context).unwrap().div_ceil(3) + schema_tokens(&tools).unwrap()
+            <= config.capabilities.context_window - config.capabilities.max_output - 1500
+    );
+    reply.send(answer("Done.")).unwrap();
+    idle(&e).await;
+    assert_eq!(
+        e.store.get::<Session>("session", "s").unwrap().status,
+        "completed"
+    );
+    for m in original {
+        assert_eq!(
+            e.store.get::<Message>("message", &m.id).unwrap().content,
+            m.content
+        );
+    }
+}
+
+#[tokio::test]
 async fn cancelling_compaction_keeps_messages_and_goal_unchanged() {
     let (_dir, e, mut rx) = setup();
     let original = compaction_history(&e);
