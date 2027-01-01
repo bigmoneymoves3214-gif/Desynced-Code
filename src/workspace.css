@@ -1123,3 +1123,41 @@ a:focus-visible {
   color: #f07777;
   background: #f0777718;
 }
+
+.import-chat {
+  margin-left: auto;
+  margin-right: 6px;
+}
+.chat-file-row,
+.transfer-project {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.chat-file-row > button:first-child,
+.transfer-project .choice-trigger {
+  flex: 1;
+  min-width: 0;
+}
+.chat-transfer {
+  overflow-wrap: anywhere;
+}
+.chat-transfer p {
+  margin: 0;
+  line-height: 1.55;
+  font-size: 12px;
+  color: var(--muted);
+}
+.transfer-summary strong {
+  display: block;
+  margin-bottom: 4px;
+}
+.transfer-summary blockquote {
+  margin: 12px 0 0;
+  padding-left: 12px;
+  border-left: 2px solid var(--border);
+  color: var(--muted);
+  max-height: 7em;
+  overflow: auto;
+  line-height: 1.5;
+}

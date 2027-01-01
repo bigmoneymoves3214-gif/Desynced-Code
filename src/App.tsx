@@ -1,5 +1,6 @@
 import { reconcileControls } from "./lib/chat-controls";
 import { mergeHistoryEvents, mergeHistoryMessages } from "./lib/history-sync";
+import { ChatTransfer, type FilePreview } from "./components/ChatTransfer";
 import { ToolLabel } from "./components/McpBrand";
 import {
   phoneRequest,
@@ -32,6 +33,8 @@ import {
   Ellipsis,
   Pencil,
   Trash2,
+  Upload,
+  Download,
   ShieldCheck,
   TerminalSquare,
   ArrowUpRight,
@@ -114,6 +117,8 @@ export default function App() {
     [openMenu, setOpenMenu] = useState(""),
     [booting, setBooting] = useState(native || remote),
     [approvalBusy, setApprovalBusy] = useState("");
+  const [transfer, setTransfer] = useState<FilePreview | Session | null>(null);
+  const [openingFile, setOpeningFile] = useState(false);
   const [externalPreview, setExternalPreview] = useState<ExternalChat | null>(
       null,
     ),
@@ -571,6 +576,19 @@ export default function App() {
     }
     return true;
   };
+  const importChat = async () => {
+    if (!canOpenExternal() || openingFile) return;
+    setOpenMenu("");
+    setOpeningFile(true);
+    try {
+      const preview = await api<FilePreview | null>("chatFile.open");
+      if (preview && canOpenExternal()) setTransfer(preview);
+    } catch (e) {
+      notify(String(e), true);
+    } finally {
+      setOpeningFile(false);
+    }
+  };
   const openExternal = (chat: ExternalChat) => {
     if (canOpenExternal()) setExternalPreview(chat);
   };
@@ -768,6 +786,7 @@ export default function App() {
     !mobileNav &&
     !approval &&
     !externalPreview &&
+    !transfer &&
     !renaming &&
     !deleting &&
     search === null;
@@ -885,6 +904,17 @@ export default function App() {
           <div className="sidebar-divider" />
           <div className="recent-heading">
             <span>Chats</span>
+            {native && (
+              <button
+                className="icon-button import-chat"
+                aria-label="Import chat"
+                title="Import chat"
+                disabled={openingFile}
+                onClick={() => void importChat()}
+              >
+                {openingFile ? <Busy /> : <Upload size={13} />}
+              </button>
+            )}
             <button
               className="icon-button"
               aria-label="New chat"
@@ -933,6 +963,17 @@ export default function App() {
                         <Pencil size={13} />
                         Rename
                       </button>
+                      {native && (
+                        <button
+                          disabled={isRunning(s.status)}
+                          onClick={() => {
+                            setOpenMenu("");
+                            setTransfer(s);
+                          }}
+                        >
+                          <Download size={13} /> Export chat
+                        </button>
+                      )}
                       <button
                         disabled={isRunning(s.status)}
                         onClick={() => {
@@ -1264,6 +1305,15 @@ export default function App() {
                       <div>
                         <h1>Desynced chats</h1>
                       </div>
+                      {native && (
+                        <button
+                          className="button import-chat"
+                          disabled={openingFile}
+                          onClick={() => void importChat()}
+                        >
+                          <Upload size={15} /> Import chat
+                        </button>
+                      )}
                       <button className="button primary" onClick={newSession}>
                         <Plus size={16} />
                         New chat
@@ -1272,25 +1322,38 @@ export default function App() {
                     {data.sessions.length ? (
                       <div className="chat-list">
                         {[...data.sessions].reverse().map((s) => (
-                          <button key={s.id} onClick={() => selectSession(s)}>
-                            <span className="chat-list-icon">
-                              <MessageSquare size={19} />
-                            </span>
-                            <span>
-                              <strong>{s.title}</strong>
-                              <small>
-                                {
-                                  data.projects.find(
-                                    (p) => p.id === s.projectId,
-                                  )?.name
-                                }{" "}
-                                · {s.model}
-                              </small>
-                            </span>
-                            <Badge>{s.status}</Badge>
-                            <time>{relativeTime(s.createdAt)}</time>
-                            <ChevronRight size={15} />
-                          </button>
+                          <div className="chat-file-row" key={s.id}>
+                            <button onClick={() => selectSession(s)}>
+                              <span className="chat-list-icon">
+                                <MessageSquare size={19} />
+                              </span>
+                              <span>
+                                <strong>{s.title}</strong>
+                                <small>
+                                  {
+                                    data.projects.find(
+                                      (p) => p.id === s.projectId,
+                                    )?.name
+                                  }{" "}
+                                  · {s.model}
+                                </small>
+                              </span>
+                              <Badge>{s.status}</Badge>
+                              <time>{relativeTime(s.createdAt)}</time>
+                              <ChevronRight size={15} />
+                            </button>
+                            {native && (
+                              <button
+                                className="icon-button"
+                                disabled={isRunning(s.status)}
+                                title="Export chat"
+                                aria-label={`Export ${s.title}`}
+                                onClick={() => setTransfer(s)}
+                              >
+                                <Download size={15} />
+                              </button>
+                            )}
+                          </div>
                         ))}
                       </div>
                     ) : (
@@ -1362,6 +1425,20 @@ export default function App() {
           )}
         </div>
       </main>
+      {transfer && (
+        <ChatTransfer
+          item={transfer}
+          data={data}
+          currentProject={projectId}
+          currentProvider={providerId}
+          close={() => setTransfer(null)}
+          refresh={refresh}
+          notify={notify}
+          onImport={(chat) => {
+            if (canOpenExternal()) selectSession(chat);
+          }}
+        />
+      )}
       {externalPreview && (
         <ExternalChatDialog
           key={externalPreview.id}

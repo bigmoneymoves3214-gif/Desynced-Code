@@ -3,10 +3,10 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Checkpoint {
+pub(crate) struct Checkpoint {
     summary: String,
-    through: String,
-    last_message_id: String,
+    pub(crate) through: String,
+    pub(crate) last_message_id: String,
     before_tokens: u64,
     after_tokens: u64,
     created_at: u64,

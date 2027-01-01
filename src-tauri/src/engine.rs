@@ -1,6 +1,8 @@
 #[cfg(test)]
 mod chat_tests;
 mod compaction;
+#[cfg(any(feature = "desktop", test))]
+pub(crate) use compaction::Checkpoint;
 mod controls;
 mod questions;
 mod reviewers;

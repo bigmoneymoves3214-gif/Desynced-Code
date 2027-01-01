@@ -101,7 +101,7 @@ impl Store {
     pub fn list<T: DeserializeOwned>(&self, kind: &str) -> Result<Vec<T>> {
         self.query_records("SELECT body FROM records WHERE kind=?1 ORDER BY rowid", kind)
     }
-    fn query_records<T: DeserializeOwned>(&self, sql: &str, key: &str) -> Result<Vec<T>> {
+    pub(crate) fn query_records<T: DeserializeOwned>(&self, sql: &str, key: &str) -> Result<Vec<T>> {
         let db = self.db.lock().map_err(|e| e.to_string())?;
         let mut stmt = db.prepare(sql).map_err(|e| e.to_string())?;
         let rows = stmt

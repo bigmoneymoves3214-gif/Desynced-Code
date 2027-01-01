@@ -31,6 +31,14 @@ The browser preview cannot access credentials, execute agents or manipulate loca
 
 Keys are stored with `keyring` in macOS Keychain or Windows Credential Manager. There is no plaintext fallback. A missing/locked/unavailable credential store is an error, not a reason to save the secret elsewhere. No provider credentials are bundled.
 
+## Move a chat between computers
+
+On either Mac or Windows, open the chat’s **…** menu and choose **Export chat → Save chat file**. For older chats, use the download icon in **Chats**. Move the resulting `.desyncedchat` file privately. On the destination computer, use **Import chat** next to the Chats heading, review the preview, choose a local project and a configured model, then select **Import as new chat**. Both installations need chat transfer support (0.1.43 or newer).
+
+Each import creates a separate idle chat. It carries messages, tool activity, included screenshots, usage, compaction notes, goals and read-only edit snapshots. Unfinished goals arrive paused. Import never replays commands or applies edits. Project files and attachments referenced by path must be transferred separately. VM connections, enabled skills, saved credentials, provider continuation data and queued prompts stay on the original computer.
+
+Chat files are unencrypted JSON, up to 256 MiB. Code, tool output, screenshots and messages may contain private information. Only import files you trust. Continuing a chat can send its history to the provider you choose.
+
 ## Web search
 
 Ask a tool-capable model to search the web, for example “Find the official Tokio tutorial and link it.” In a regular chat, including Dispatch, the agent can call `web_search` without configuring an MCP server or search API key. Expand the search in chat activity to see sources. Guest-bound and text-only sessions do not expose this tool.

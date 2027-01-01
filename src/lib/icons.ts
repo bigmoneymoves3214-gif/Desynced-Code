@@ -53,6 +53,7 @@ export { default as Square } from "lucide-react/icons/square";
 export { default as TerminalSquare } from "lucide-react/icons/terminal-square";
 export { default as Trash2 } from "lucide-react/icons/trash-2";
 export { default as Unplug } from "lucide-react/icons/unplug";
+export { default as Download } from "lucide-react/icons/download";
 export { default as Upload } from "lucide-react/icons/upload";
 export { default as X } from "lucide-react/icons/x";
 

@@ -1,6 +1,8 @@
 pub mod attachments;
 pub mod binary;
 pub mod builtin_mcp;
+#[cfg(any(feature = "desktop", test))]
+mod chat_file;
 pub mod chat_links;
 pub mod computer;
 pub mod code_intelligence;

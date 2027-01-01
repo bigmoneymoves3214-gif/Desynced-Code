@@ -45,6 +45,9 @@ async fn dispatch(
     {
         return Err("Unavailable in Mini".into());
     }
+    if action.starts_with("chatFile.") {
+        return crate::chat_file::action(app, engine.clone(), action, payload).await;
+    }
     if action.starts_with("mini.") {
         return app
             .state::<crate::mini::Mini>()

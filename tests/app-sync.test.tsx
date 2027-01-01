@@ -340,3 +340,57 @@ it("names the search service and shows the query before approval", async () => {
     }),
   );
 });
+
+it("exports the selected sidebar chat only after confirming the file contents", async () => {
+  await openChat();
+  fireEvent.click(screen.getByRole("button", { name: "Options for Review fixture" }));
+  fireEvent.click(screen.getByRole("button", { name: "Export chat" }));
+  expect(screen.getByText(/file is unencrypted/)).toBeVisible();
+  expect(mock.api).not.toHaveBeenCalledWith("chatFile.export", expect.anything());
+  fireEvent.click(screen.getByRole("button", { name: "Save chat file" }));
+  await screen.findByText("Chat exported.");
+  expect(mock.api).toHaveBeenCalledWith("chatFile.export", { id: "s" });
+});
+
+it("previews a portable chat and opens a new copy with local settings", async () => {
+  const base = mock.api.getMockImplementation()!;
+  const copied = { ...session, id: "copy", title: "Portable conversation" };
+  let imported = false;
+  mock.api.mockImplementation(async (action: string, payload: any) => {
+    if (action === "chatFile.open")
+      return {
+        path: "/fixture/example.desyncedchat", digest: "file-digest",
+        title: copied.title, model: "original", project: "Home",
+        messages: 2, images: 0, changes: 3, excerpt: "Check the design",
+      };
+    if (action === "chatFile.import") {
+      imported = true;
+      return copied;
+    }
+    if (action === "bootstrap" && imported)
+      return { ...state, sessions: [session, copied] };
+    if (action === "session.messages" && payload.id === copied.id)
+      return [{ ...message("imported", "user", "Transferred history"), sessionId: copied.id }];
+    return base(action, payload);
+  });
+  await openChat();
+  fireEvent.click(screen.getByRole("button", { name: "Import chat" }));
+  expect(await screen.findByText("Check the design")).toBeVisible();
+  expect(imported).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Import as new chat" }));
+  expect(await screen.findByText("Transferred history")).toBeVisible();
+  expect(mock.api).toHaveBeenCalledWith("chatFile.import", {
+    path: "/fixture/example.desyncedchat", digest: "file-digest",
+    providerId: "provider", projectId: "p",
+  });
+  expect(mock.api).not.toHaveBeenCalledWith("agent.start", expect.anything());
+});
+
+it("protects unsent drafts before selecting a chat file", async () => {
+  await openChat();
+  const box = screen.getByLabelText("Message your coding agent");
+  fireEvent.change(box, { target: { value: "Keep this draft" } });
+  fireEvent.click(screen.getByRole("button", { name: "Import chat" }));
+  expect(box).toHaveValue("Keep this draft");
+  expect(mock.api).not.toHaveBeenCalledWith("chatFile.open");
+});

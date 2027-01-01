@@ -143,7 +143,7 @@ export function ChatTranscript({
               ];
               const edits = [...new Set(ids)].flatMap((id) => {
                 const change = typeof id === "string" && changes.get(id);
-                return change ? [change] : [];
+                return change && change.sessionId === m.sessionId ? [change] : [];
               });
               const failed = !!(
                 result?.result as Record<string, unknown> | undefined

@@ -3051,7 +3051,7 @@ pre {
 .retrieval-results > .muted {
   font-size: 12px;
 }
-.chat-list > button {
+.chat-file-row > button:first-child {
   width: 100%;
   display: flex;
   align-items: center;
@@ -3062,7 +3062,7 @@ pre {
   transition: background 0.15s;
   border-radius: 5px;
 }
-.chat-list > button:hover {
+.chat-file-row > button:first-child:hover {
   background: #17171d;
 }
 .chat-list-icon {
@@ -3077,7 +3077,7 @@ pre {
   color: #a293a8;
   flex: none;
 }
-.chat-list > button > span:nth-child(2) {
+.chat-file-row > button:first-child > span:nth-child(2) {
   flex: 1;
   min-width: 0;
 }
@@ -3101,7 +3101,7 @@ pre {
   color: #696473;
   min-width: 60px;
 }
-.chat-list > button > svg {
+.chat-file-row > button:first-child > svg {
   color: #625c70;
 }
 .chat-list .badge {
